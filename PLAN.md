@@ -180,6 +180,21 @@ the screen (Session 0), so it runs two helpers it manages:
   volume up/down/mute and play/pause change the PC, not the Mac. Confirmed on
   hardware: volume keys now reach the PC.
 
+### Mac: keep the Mac from idling while the PC is controlled — 2026-11-29
+
+Captured input is consumed, so macOS counted a long PC session as idle and
+started its screen saver (or dimmed, slept the display or locked). The input
+controller now declares user activity (`IOPMAssertionDeclareUserActivity`,
+`kIOPMUserActiveLocal`) for input that actually went to the PC, at most once
+every 30 s (`UserActivity`), and releases the assertion when capture ends. Left
+alone on the PC, the Mac still idles and locks as usual.
+
+- Validation: lint; 167 Mac tests (4 new: interval, no input, release, only
+  forwarded input counts); the call shows as `UserIsActive` in
+  `pmset -g assertions` on this Mac; notarized build accepted by Gatekeeper.
+- Hardware pending: with the Mac's screen saver at 1 minute, several minutes on
+  the PC keep it off; resting on the PC for over a minute lets it start.
+
 ### Mac builds: Developer ID and notarization — 2026-11-22
 
 Other Macs showed the Gatekeeper prompt: builds were signed with the Apple

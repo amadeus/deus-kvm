@@ -22,7 +22,7 @@ final class InputRecorder {
 final class InputControllerTests: XCTestCase {
     func testPointerGoesOverTheStreamUnclampedAndIsDroppedWhileItCannotCarryIt() {
         let recorder = InputRecorder()
-        let controller = DirectInputController()
+        let controller = DirectInputController(activity: .inert())
         controller.start(recorder.sink)
         controller.handle(DirectInputEvent(kind: .motion(500, -3), modifiers: []))
         controller.handle(DirectInputEvent(kind: .button(.left, true), modifiers: []))
@@ -40,7 +40,7 @@ final class InputControllerTests: XCTestCase {
 
     func testStoppingReleasesWhatTheStreamHolds() {
         let recorder = InputRecorder()
-        let controller = DirectInputController()
+        let controller = DirectInputController(activity: .inert())
         controller.start(recorder.sink)
         controller.handle(DirectInputEvent(kind: .button(.middle, true), modifiers: []))
         controller.handle(DirectInputEvent(kind: .keyDown(.a), modifiers: [.leftShift]))
@@ -56,7 +56,7 @@ final class InputControllerTests: XCTestCase {
     func testKeysMediaAndScrollWaitForAStreamThatCarriesThem() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "network-keys-\(UUID())"))
         let recorder = InputRecorder()
-        let controller = DirectInputController(defaults: defaults)
+        let controller = DirectInputController(defaults: defaults, activity: .inert())
         controller.start(recorder.sink)
         controller.handle(DirectInputEvent(kind: .keyDown(.a), modifiers: [.leftShift]))
         controller.handle(DirectInputEvent(kind: .consumer(.volumeUp, down: true), modifiers: []))

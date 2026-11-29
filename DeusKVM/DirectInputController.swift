@@ -9,6 +9,7 @@ final class DirectInputController {
     private(set) var isCapturing = false
 
     private let defaults: UserDefaults
+    private let activity: UserActivity
     private var sink: InputSink?
     private var pressedKeys: Set<Keycode> = []
     private var modifiers: KeyboardModifiers = []
@@ -21,8 +22,9 @@ final class DirectInputController {
     private var keyboardSent = false
     private var consumerSent = false
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, activity: UserActivity = UserActivity()) {
         self.defaults = defaults
+        self.activity = activity
     }
 
     /// Retains the stream for this session; tap and cursor lifetime belong to the coordinator.
@@ -44,6 +46,7 @@ final class DirectInputController {
         consumerSent = false
         sink = nil
         isCapturing = false
+        activity.end()
     }
 
     func handle(_ event: DirectInputEvent) {
@@ -75,7 +78,7 @@ final class DirectInputController {
             let current = pressedConsumerKeys.last
             if previous != current { sendConsumer(current ?? .none) }
         case let .motion(dx, dy):
-            if sink?.pointerReady() == true { sink?.send(.motion(dx, dy)) }
+            if sink?.pointerReady() == true { forward(.motion(dx, dy)) }
         case let .button(button, isDown):
             self.button(button, isDown)
         case let .scroll(wheel, pan):
@@ -86,7 +89,7 @@ final class DirectInputController {
             let vertical = defaults.bool(forKey: AppSettings.invertVerticalScrollKey) ? -scaled.wheel : scaled.wheel
             let horizontal = defaults.bool(forKey: AppSettings.invertHorizontalScrollKey) ? -scaled.pan : scaled.pan
             guard vertical != 0 || horizontal != 0, sink?.keysReady() == true else { return }
-            sink?.send(.scroll(wheel: vertical, pan: horizontal))
+            forward(.scroll(wheel: vertical, pan: horizontal))
         }
     }
 
@@ -95,11 +98,17 @@ final class DirectInputController {
     private func button(_ button: MouseButtons, _ isDown: Bool) {
         if isDown, sink?.pointerReady() == true {
             sentButtons.insert(button)
-            sink?.send(.button(button, true))
+            forward(.button(button, true))
         } else if !isDown, sentButtons.contains(button) {
             sentButtons.remove(button)
-            sink?.send(.button(button, false))
+            forward(.button(button, false))
         }
+    }
+
+    /// Input for the PC; it also keeps the Mac from counting the session as idle.
+    private func forward(_ event: NetworkInputEvent) {
+        sink?.send(event)
+        activity.note()
     }
 
     private func sendKeyboard() {
@@ -108,13 +117,13 @@ final class DirectInputController {
         // supports the latter as its context-menu key. Keep physical identities
         // in pressedKeys so releasing either source cannot release the other.
         let keys = Set(pressedKeys.map { $0 == .menu ? .application : $0 })
-        sink?.send(.keyboard(KeyboardReport(modifiers: modifiers, keys: keys.sorted { $0.rawValue < $1.rawValue })))
+        forward(.keyboard(KeyboardReport(modifiers: modifiers, keys: keys.sorted { $0.rawValue < $1.rawValue })))
         keyboardSent = true
     }
 
     private func sendConsumer(_ key: ConsumerKey) {
         guard sink?.keysReady() == true else { return }
-        sink?.send(.consumer(key))
+        forward(.consumer(key))
         consumerSent = true
     }
 }

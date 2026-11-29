@@ -120,7 +120,7 @@ final class KeyboardForwardingTests: XCTestCase {
 
     private func makeController() -> DirectInputController {
         recorder = InputRecorder()
-        let controller = DirectInputController()
+        let controller = DirectInputController(activity: .inert())
         controller.start(recorder.sink)
         return controller
     }

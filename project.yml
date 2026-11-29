@@ -58,6 +58,7 @@ targets:
       - DeusKVM/RawKeyboardState.swift
       - DeusKVM/MediaKeyEvent.swift
       - DeusKVM/DirectInputController.swift
+      - DeusKVM/UserActivity.swift
       - DeusKVM/InputGate.swift
       - DeusKVM/CaptureEntryGate.swift
       - DeusKVM/AppSettings.swift

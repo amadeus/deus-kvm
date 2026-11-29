@@ -7,7 +7,7 @@ final class ScrollPreferenceTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let recorder = InputRecorder()
-        let controller = DirectInputController(defaults: defaults)
+        let controller = DirectInputController(defaults: defaults, activity: .inert())
         controller.start(recorder.sink)
         defer { controller.stop() }
 
