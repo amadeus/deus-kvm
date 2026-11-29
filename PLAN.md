@@ -192,8 +192,19 @@ alone on the PC, the Mac still idles and locks as usual.
 - Validation: lint; 167 Mac tests (4 new: interval, no input, release, only
   forwarded input counts); the call shows as `UserIsActive` in
   `pmset -g assertions` on this Mac; notarized build accepted by Gatekeeper.
-- Hardware pending: with the Mac's screen saver at 1 minute, several minutes on
-  the PC keep it off; resting on the PC for over a minute lets it start.
+- Hardware: did not work. The power log showed one `UserIsActive` created when
+  the 18-minute session began and nothing after (re-declaring with the same id
+  only updates it), and declaring activity does not reset the input idle time
+  the screen saver runs on. Replaced: the controller now holds a
+  PreventUserIdleDisplaySleep assertion (what video playback and
+  `caffeinate -d` hold; it keeps off the screen saver and display sleep), re-armed
+  on forwarded input every 30 s with a timeout of the user's screen saver delay
+  (`com.apple.screensaver idleTime`, current host; 600 s fallback), and declares
+  activity with a fresh assertion each time so display sleep counts from the last
+  input. Both are released when capture ends. macOS accepts the timed hold and
+  its re-arm (`pmset -g assertions`). 169 Mac tests.
+- Hardware pending: a long PC session keeps the Mac's screen saver off; left
+  alone on the PC, the screen saver starts about its delay after the last input.
 
 ### Mac builds: Developer ID and notarization — 2026-11-22
 
