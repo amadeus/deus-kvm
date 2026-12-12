@@ -33,9 +33,27 @@ final class InputControllerTests: XCTestCase {
         controller.handle(DirectInputEvent(kind: .button(.right, true), modifiers: []))
         XCTAssertEqual(recorder.events, [], "nothing goes while the stream is down or the PC cannot inject")
         controller.handle(DirectInputEvent(kind: .button(.left, false), modifiers: []))
-        XCTAssertEqual(recorder.events, [.button(.left, false)], "a release follows its press")
+        XCTAssertEqual(recorder.events, [.reset], "a release follows its press")
         controller.handle(DirectInputEvent(kind: .button(.right, false), modifiers: []))
-        XCTAssertEqual(recorder.events, [.button(.left, false)], "a release without a sent press is dropped")
+        XCTAssertEqual(recorder.events, [.reset], "a release without a sent press is dropped")
+    }
+
+    func testBlockedReleaseClearsThePCWithoutAnotherKeystroke() {
+        let recorder = InputRecorder()
+        let controller = DirectInputController(activity: .inert())
+        controller.start(recorder.sink)
+        for (press, release) in [
+            (DirectInputEvent.Kind.keyDown(.a), DirectInputEvent.Kind.keyUp(.a)),
+            (.consumer(.volumeUp, down: true), .consumer(.volumeUp, down: false))
+        ] {
+            controller.handle(DirectInputEvent(kind: press, modifiers: []))
+            recorder.events.removeAll()
+            recorder.keysReady = false
+            controller.handle(DirectInputEvent(kind: release, modifiers: []))
+            recorder.keysReady = true
+            controller.handle(DirectInputEvent(kind: .motion(1, 2), modifiers: []))
+            XCTAssertEqual(recorder.events, [.reset, .motion(1, 2)])
+        }
     }
 
     func testStoppingReleasesWhatTheStreamHolds() {

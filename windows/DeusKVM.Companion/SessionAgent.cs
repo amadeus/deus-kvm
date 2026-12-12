@@ -361,10 +361,19 @@ internal sealed class SessionAgent : ApplicationContext
     // Called on an attached stream thread with gate held; control/ready callbacks use the same gate.
     private bool Deliver(Source source, InputEvent record)
     {
-        if (!InputDesktop.Attach()) return false;
+        // Cleanup is a protocol operation even when the native desktop is unavailable.
+        // Remember it now, stop repeat immediately and retry on idle heartbeats.
+        var attached = InputDesktop.Attach();
         if (record.Type == InputRecord.Ping)
         {
+            if (!attached || (releasePending && !ReleaseHeld())) return false;
             return source.Delivery.Probe();
+        }
+        if (!attached && record.Type != InputRecord.Reset)
+        {
+            if (ownership.Owner == source.Id && record.Capture == source.Capture)
+            { releasePending = true; repeater.Stop(); }
+            return false;
         }
         arrivals.Observe(DesktopNative.Milliseconds());
         var admission = ownership.Observe(source.Id, source.Stream, record);
@@ -372,15 +381,15 @@ internal sealed class SessionAgent : ApplicationContext
         if (admission.Disposition == InputDisposition.Reset)
         {
             // Clear queued presses/placement from before cleanup. EXIT still owns mode changes.
-            work.DiscardPending(); repeater.Stop();
-            return ReleaseHeld();
+            work.DiscardPending(); repeater.Stop(); releasePending = true;
+            return attached && ReleaseHeld();
         }
         if (admission.Disposition != InputDisposition.Forward) { arrivals.Discarded++; return true; }
         // Revoke a lock-screen readiness grant before the first input reaches the unlocked desktop.
         var access = ReadAccess();
         if (!ReadyForInput(source, access))
         {
-            if (work.Ready) return false;
+            if (work.Ready) { releasePending = true; repeater.Stop(); return false; }
             // Unlock can renew the generation during the access check.
             admission = admission with { Generation = ownership.Generation };
         }
@@ -402,8 +411,9 @@ internal sealed class SessionAgent : ApplicationContext
         else if (record.IsButton)
         {
             var (down, up) = DesktopNative.ButtonFlags(record.Button);
-            if (record.Down) heldButtons |= up; else heldButtons &= ~up;
-            ok &= DesktopNative.InjectMouse(0, 0, record.Down ? down : up);
+            var sent = DesktopNative.InjectMouse(0, 0, record.Down ? down : up);
+            if (record.Down) heldButtons |= up; else if (sent) heldButtons &= ~up;
+            ok &= sent;
         }
         else if (record.IsMotion)
         {
@@ -422,7 +432,12 @@ internal sealed class SessionAgent : ApplicationContext
         {
             if (action.Kind == KeyActionKind.Sas && Owner is { } source)
                 Send(new DesktopMessage("sas", Source: source.Id, Stream: source.Stream, Ownership: ownership.Generation));
-            else if (action.Kind != KeyActionKind.Sas) ok &= DesktopNative.InjectKey(action.Key, action.Kind == KeyActionKind.Release);
+            else if (action.Kind != KeyActionKind.Sas && !DesktopNative.InjectKey(action.Key, action.Kind == KeyActionKind.Release))
+            {
+                // Apply already removed this key from its held set. Retain the failed up.
+                if (action.Kind == KeyActionKind.Release) owedReleases.Add(action);
+                ok = false;
+            }
         }
         return ok;
     }
@@ -430,9 +445,11 @@ internal sealed class SessionAgent : ApplicationContext
     {
         owedReleases.AddRange(keyboard.ReleaseAll()); owedReleases.AddRange(media.ReleaseAll());
         owedButtons |= heldButtons; heldButtons = 0; ArmRepeat();
-        var ok = ApplyKeys(owedReleases);
-        if (owedButtons != 0) ok &= DesktopNative.InjectMouse(0, 0, owedButtons);
-        if (ok) { owedReleases.Clear(); owedButtons = 0; releasePending = false; }
+        var retry = owedReleases.ToArray(); owedReleases.Clear();
+        var ok = ApplyKeys(retry);
+        if (owedButtons != 0 && DesktopNative.InjectMouse(0, 0, owedButtons)) owedButtons = 0;
+        ok &= owedButtons == 0;
+        releasePending = !ok;
         return ok;
     }
     private void ArmRepeat()

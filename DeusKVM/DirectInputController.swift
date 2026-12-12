@@ -3,8 +3,7 @@ import CoreGraphics
 import Foundation
 
 /// Turns captured input into input-stream events; during capture it runs on the input queue.
-/// Input the stream cannot carry right now is dropped: each keyboard and media-key event is the
-/// whole state, so the next one after the stream recovers brings the PC up to date.
+/// During a temporary block, never rely on a future keystroke to end a remote hold.
 final class DirectInputController {
     private(set) var isCapturing = false
 
@@ -18,9 +17,8 @@ final class DirectInputController {
     private var scroll = ScrollAccumulator()
     /// Buttons pressed over the stream, released there when capture stops.
     private var sentButtons: MouseButtons = []
-    /// Whether a keyboard or media-key state went out this session, so stopping clears it.
-    private var keyboardSent = false
-    private var consumerSent = false
+    private var keyboardSent = KeyboardReport.zero
+    private var consumerSent = ConsumerKey.none
 
     init(defaults: UserDefaults = .standard, activity: UserActivity = UserActivity()) {
         self.defaults = defaults
@@ -42,8 +40,8 @@ final class DirectInputController {
         pressedConsumerKeys.removeAll()
         modifiers = []
         sentButtons = []
-        keyboardSent = false
-        consumerSent = false
+        keyboardSent = .zero
+        consumerSent = .none
         sink = nil
         isCapturing = false
         activity.end()
@@ -101,7 +99,7 @@ final class DirectInputController {
             forward(.button(button, true))
         } else if !isDown, sentButtons.contains(button) {
             sentButtons.remove(button)
-            forward(.button(button, false))
+            if sink?.pointerReady() == true { forward(.button(button, false)) } else { clearBlockedInput() }
         }
     }
 
@@ -112,18 +110,35 @@ final class DirectInputController {
     }
 
     private func sendKeyboard() {
-        guard sink?.keysReady() == true else { return }
         // QMK KC_MENU is Keyboard Menu (0x76), not KC_APP (0x65). Windows
         // supports the latter as its context-menu key. Keep physical identities
         // in pressedKeys so releasing either source cannot release the other.
         let keys = Set(pressedKeys.map { $0 == .menu ? .application : $0 })
-        forward(.keyboard(KeyboardReport(modifiers: modifiers, keys: keys.sorted { $0.rawValue < $1.rawValue })))
-        keyboardSent = true
+        guard sink?.keysReady() == true else {
+            if !keyboardSent.modifiers.isSubset(of: modifiers) || !keys.isSuperset(of: keyboardSent.keys) {
+                clearBlockedInput()
+            }
+            return
+        }
+        keyboardSent = KeyboardReport(modifiers: modifiers, keys: keys.sorted { $0.rawValue < $1.rawValue })
+        forward(.keyboard(keyboardSent))
     }
 
     private func sendConsumer(_ key: ConsumerKey) {
-        guard sink?.keysReady() == true else { return }
+        guard sink?.keysReady() == true else {
+            if consumerSent != .none, consumerSent != key { clearBlockedInput() }
+            return
+        }
+        consumerSent = key
         forward(.consumer(key))
-        consumerSent = true
+    }
+
+    /// A reset is capture-scoped, cannot take ownership and can be processed even while
+    /// native injection is unavailable. Never replay a blocked press onto another desktop.
+    private func clearBlockedInput() {
+        forward(.reset)
+        keyboardSent = .zero
+        consumerSent = .none
+        sentButtons = []
     }
 }
