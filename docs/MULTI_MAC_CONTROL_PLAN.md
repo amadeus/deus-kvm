@@ -252,6 +252,9 @@ not described as hardware-validated releases.
 - [x] Built the root downloads together. Verified the extracted Mac executable is
   arm64 only and Developer ID signed. Verified the Windows launcher and all 14
   payload files. The pair check rejected the old Windows ZIP and a v2 HELLO.
+- [x] Apple accepted submission `88c97f1c-8bca-4bdd-9d0c-5192be4e8967` with no issues.
+  Validated the stapled ticket and unchanged arm64 executable after extracting
+  the final ZIP. Gatekeeper accepted the app as `Notarized Developer ID`.
 - [ ] On the updated machines, release keys, media keys and mouse buttons during
   a desktop block. Check for stuck input after recovery without another keystroke.
 - [ ] With a large screenshot copied, cross, click immediately and drag at high
