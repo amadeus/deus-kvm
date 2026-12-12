@@ -17,6 +17,20 @@ public sealed class DesktopInputReadiness
 {
     private readonly OwnershipWork work = new();
     private Action? entry;
+    private sealed class Motion(InputAdmission input)
+    {
+        public InputAdmission Input = input;
+        public bool Append(InputEvent next)
+        {
+            var previous = Input.Record;
+            var dx = (long)previous.Dx + next.Dx;
+            var dy = (long)previous.Dy + next.Dy;
+            if (dx is < int.MinValue or > int.MaxValue || dy is < int.MinValue or > int.MaxValue) return false;
+            Input = Input with { Record = next with { Dx = (int)dx, Dy = (int)dy } };
+            return true;
+        }
+    }
+    private Motion? tail;
     private bool clipboardInstalled;
     private bool freshEntry;
     public long Source => work.Source;
@@ -32,7 +46,7 @@ public sealed class DesktopInputReadiness
     {
         work.Begin(source, generation); clipboardInstalled = ReadyWithoutClipboard = false;
         Reason = InputReadinessReason.DesktopUnavailable;
-        entry = placement;
+        tail = null; entry = placement;
         freshEntry = placement is not null;
     }
     public void Renew(long source, long generation)
@@ -47,18 +61,29 @@ public sealed class DesktopInputReadiness
         clipboardInstalled = true;
         return true;
     }
-    public bool Submit(long source, long generation, Action action) => work.Submit(source, generation, action);
-
-    public bool SubmitInput(long source, in InputAdmission input, InputDesktopAccess access, Action action)
+    public bool Submit(long source, long generation, Action action)
     {
-        // Never move past a queued click or key, or synthesize modifiers during takeover.
-        if (!Ready && PointerReady && access.Clipboard &&
-            input.Record.IsMotion && input.RestoreModifiers == 0 && Current(source, input.Generation))
+        tail = null;
+        return work.Submit(source, generation, action);
+    }
+
+    public bool SubmitInput(long source, InputAdmission input, InputDesktopAccess access, Action<InputAdmission> deliver)
+    {
+        if (!Current(source, input.Generation)) return false;
+        var motion = input.Record.IsMotion && input.RestoreModifiers == 0;
+        if (Ready || (motion && PointerReady && access.Clipboard))
         {
-            action();
+            deliver(input);
             return true;
         }
-        return Submit(source, input.Generation, action);
+        // During a drag, a high-polling mouse can fill the entire queue before the
+        // clipboard arrives. Only combine contiguous deltas behind the same barrier.
+        if (!motion) return Submit(source, input.Generation, () => deliver(input));
+        if (tail is not null && tail.Append(input.Record)) return true;
+        var batch = new Motion(input);
+        if (!work.Submit(source, input.Generation, () => deliver(batch.Input))) return false;
+        tail = batch;
+        return true;
     }
 
     /// <summary>Called before native input, and when the attached desktop changes.</summary>
@@ -93,9 +118,10 @@ public sealed class DesktopInputReadiness
             place();
         }
         if (Reason == InputReadinessReason.ClipboardPending) return false;
+        tail = null;
         return work.Complete(source, generation, beforeAction);
     }
 
-    public void DiscardPending() { entry = null; freshEntry = false; work.DiscardPending(); }
-    public void Cancel() { entry = null; freshEntry = clipboardInstalled = ReadyWithoutClipboard = false; work.Cancel(); }
+    public void DiscardPending() { tail = null; entry = null; freshEntry = false; work.DiscardPending(); }
+    public void Cancel() { tail = null; entry = null; freshEntry = clipboardInstalled = ReadyWithoutClipboard = false; work.Cancel(); }
 }

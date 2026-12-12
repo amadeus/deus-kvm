@@ -394,7 +394,7 @@ internal sealed class SessionAgent : ApplicationContext
             admission = admission with { Generation = ownership.Generation };
         }
         if (!work.SubmitInput(source.Id, admission, access,
-            () => source.Delivery.Observe(Inject(source, admission.Record, admission.RestoreModifiers))))
+            next => source.Delivery.Observe(Inject(source, next.Record, next.RestoreModifiers))))
         { FailSource(source, "Input preparation queue exceeded its limit"); return false; }
         return source.Delivery.Healthy;
     }

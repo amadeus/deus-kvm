@@ -22,7 +22,7 @@ public sealed class DesktopInputReadinessTests
         Assert.True(state.PointerReady);
         Assert.False(state.Ready);
         for (var i = 0; i < 1000; i++)
-            Assert.True(state.SubmitInput(1, Input(InputRecord.Motion), UnlockedDefault, () => moves++));
+            Assert.True(state.SubmitInput(1, Input(InputRecord.Motion), UnlockedDefault, _ => moves++));
         Assert.Equal(1000, moves);
         Assert.Equal(0, state.Count);
         Assert.False(state.Complete(1, 10, UnlockedDefault, () => true));
@@ -43,12 +43,48 @@ public sealed class DesktopInputReadinessTests
         var state = new DesktopInputReadiness(); var order = new List<int>();
         state.Begin(1, 10, () => order.Add(1));
         Assert.False(state.Complete(1, 10, UnlockedDefault, () => true));
-        Assert.True(state.SubmitInput(1, Input(type, modifiers: modifiers), UnlockedDefault, () => order.Add(2)));
-        Assert.True(state.SubmitInput(1, Input(InputRecord.Motion), UnlockedDefault, () => order.Add(3)));
+        Assert.True(state.SubmitInput(1, Input(type, modifiers: modifiers), UnlockedDefault, _ => order.Add(2)));
+        Assert.True(state.SubmitInput(1, Input(InputRecord.Motion), UnlockedDefault, _ => order.Add(3)));
         Assert.Equal(new[] { 1 }, order);
         Assert.True(state.ClipboardInstalled(1, 10));
         Assert.True(state.Complete(1, 10, UnlockedDefault, () => true));
         Assert.Equal(new[] { 1, 2, 3 }, order);
+    }
+
+    [Fact]
+    public void PendingDragCoalescesOnlyAdjacentMotionAndPreservesBothAxes()
+    {
+        var state = new DesktopInputReadiness(); var events = new List<InputEvent>();
+        state.Begin(1, 10, () => { });
+        Assert.False(state.Complete(1, 10, UnlockedDefault, () => true));
+        void Queue(InputEvent record) => Assert.True(state.SubmitInput(1, Input(record.Type) with { Record = record },
+            UnlockedDefault, next => events.Add(next.Record)));
+        var button = new InputEvent(InputRecord.Button, 1, 0, Button: 1, Down: true);
+        var motion = new InputEvent(InputRecord.Motion, 2, 0, Dx: 2, Dy: -3);
+        Queue(button);
+        for (var i = 0; i < 1000; i++) Queue(motion);
+        Queue(button with { Down = false });
+        Queue(motion);
+        Assert.Equal(4, state.Count);
+        Assert.Empty(events);
+        Assert.True(state.ClipboardInstalled(1, 10));
+        Assert.True(state.Complete(1, 10, UnlockedDefault, () => true));
+        Assert.Equal(new[] { button, motion with { Dx = 2000, Dy = -3000 }, button with { Down = false }, motion }, events);
+    }
+
+    [Fact]
+    public void DiscardAndTakeoverCannotAppendToOldMotion()
+    {
+        var state = new DesktopInputReadiness(); var moves = 0;
+        state.Begin(1, 10);
+        Assert.True(state.SubmitInput(1, Input(InputRecord.Motion), default, _ => Assert.Fail()));
+        state.DiscardPending();
+        Assert.True(state.SubmitInput(1, Input(InputRecord.Motion), default, _ => Assert.Fail()));
+        Assert.Equal(1, state.Count);
+        state.Begin(2, 11);
+        Assert.True(state.SubmitInput(2, Input(InputRecord.Motion, 11), default, next => moves += next.Record.Dx));
+        Assert.True(state.Complete(2, 11, Winlogon, () => true));
+        Assert.Equal(1, moves);
     }
 
     [Fact]
@@ -63,9 +99,9 @@ public sealed class DesktopInputReadinessTests
         Assert.False(state.Complete(1, 10, UnlockedDefault, () => true));
         Assert.Equal(1, acknowledged);
         var motion = Input(InputRecord.Motion);
-        Assert.False(state.SubmitInput(2, motion, UnlockedDefault, () => Assert.Fail()));
-        Assert.False(state.SubmitInput(1, Input(InputRecord.Motion, 9), UnlockedDefault, () => Assert.Fail()));
-        Assert.True(state.SubmitInput(1, motion, default, () => Assert.Fail()));
+        Assert.False(state.SubmitInput(2, motion, UnlockedDefault, _ => Assert.Fail()));
+        Assert.False(state.SubmitInput(1, Input(InputRecord.Motion, 9), UnlockedDefault, _ => Assert.Fail()));
+        Assert.True(state.SubmitInput(1, motion, default, _ => Assert.Fail()));
         state.Cancel();
         Assert.False(state.PointerReady);
         state.Begin(2, 11, () => acknowledged++);
