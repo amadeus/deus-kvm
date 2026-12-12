@@ -25,12 +25,7 @@ internal static class DesktopNative
     // Pointer steps from the Mac's network stream are injected as relative mouse input, tagged
     // so the raw-input handler can tell them from the PC's own mouse (RAWMOUSE.ulExtraInformation).
     internal const uint MouseMove = 0x0001, InjectTag = 0x44455553; // "DEUS"
-    internal static (uint Down, uint Up) ButtonFlags(byte button) => button switch
-    {
-        1 => (0x0002u, 0x0004u), // left
-        2 => (0x0008u, 0x0010u), // right
-        _ => (0x0020u, 0x0040u) // middle
-    };
+    internal static bool InjectButton(uint flags, int data) => InjectMouse(0, 0, flags, data);
     internal static bool InjectMouse(int dx, int dy, uint flags)
     {
         var input = new Input { Type = 0, Data = new InputUnion { Mouse = new MouseInput { Dx = dx, Dy = dy, Flags = flags, Extra = (IntPtr)InjectTag } } };

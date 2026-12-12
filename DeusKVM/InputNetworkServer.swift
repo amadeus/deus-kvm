@@ -23,6 +23,7 @@ final class InputNetworkServer: @unchecked Sendable {
     private var up = false
     private var blocked = false
     private var keysAccepted = false
+    private var buttonCount = 3
     private var port: UInt16?
     private var listenFD: Int32 = -1
     private var connFD: Int32 = -1
@@ -55,8 +56,8 @@ final class InputNetworkServer: @unchecked Sendable {
     }
 
     /// Whether the current companion takes keyboard, media-key and scroll records.
-    func acceptKeys(_ value: Bool) {
-        lock.withLock { keysAccepted = value }
+    func acceptKeys(_ value: Bool, mouseButtons: Int) {
+        lock.withLock { keysAccepted = value; buttonCount = mouseButtons }
     }
 
     /// For the tap's routing: down, up, or connected but unable to inject.
@@ -105,6 +106,7 @@ final class InputNetworkServer: @unchecked Sendable {
             case let .motion(dx, dy):
                 if let record = state.motion(dx: dx, dy: dy, now: now) { writeLocked(record) }
             case let .button(button, down):
+                guard InputRecord.buttonCode(button) <= buttonCount else { return }
                 for record in state.button(button, down: down, now: now) {
                     writeLocked(record)
                 }

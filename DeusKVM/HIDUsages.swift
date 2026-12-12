@@ -9,6 +9,8 @@ struct MouseButtons: OptionSet, Sendable, Equatable {
     static let left = MouseButtons(rawValue: 1 << 0)
     static let right = MouseButtons(rawValue: 1 << 1)
     static let middle = MouseButtons(rawValue: 1 << 2)
+    static let back = MouseButtons(rawValue: 1 << 3)
+    static let forward = MouseButtons(rawValue: 1 << 4)
 }
 
 /// The whole keyboard state the Mac sends: modifier bits and every held key (no rollover limit).

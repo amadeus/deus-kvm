@@ -55,7 +55,7 @@ public static class InputRecord
                 record = new InputEvent(type, sequence, captured,
                     BinaryPrimitives.ReadInt16LittleEndian(plain.Slice(9)), BinaryPrimitives.ReadInt16LittleEndian(plain.Slice(11)));
                 return true;
-            case Button when plain.Length == 11 && plain[9] is >= 1 and <= 3 && plain[10] <= 1:
+            case Button when plain.Length == 11 && plain[9] is >= 1 and <= MouseButtonState.Count && plain[10] <= 1:
                 record = new InputEvent(type, sequence, captured, Button: plain[9], Down: plain[10] == 1);
                 return true;
             case Ping when plain.Length == 9:

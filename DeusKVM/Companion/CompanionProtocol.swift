@@ -66,6 +66,7 @@ struct CompanionHello: Codable {
     var inputNetwork: Int?
     var multiInput: Int?
     var clipboardSnapshot: Int?
+    var mouseButtons: Int?
 }
 
 struct PCMonitor: Codable, Identifiable, Equatable {

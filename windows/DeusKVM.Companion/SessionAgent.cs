@@ -44,7 +44,7 @@ internal sealed class SessionAgent : ApplicationContext
     private readonly KeyboardState keyboard = new();
     private readonly ConsumerState media = new();
     private readonly KeyRepeater repeater;
-    private uint heldButtons;
+    private readonly MouseButtonState buttons = new();
     private int repeatSerial;
     private bool releasePending, started, seeded;
     private long pendingSince;
@@ -60,7 +60,6 @@ internal sealed class SessionAgent : ApplicationContext
     private readonly LatencySamples latency = new();
     private int selectedMotion, otherMotion, heldMotion, clippedMotion, leaveRequests, rejectedLeaves;
     private readonly List<KeyAction> owedReleases = [];
-    private uint owedButtons;
 
     public SessionAgent(string name, int parent)
     {
@@ -410,10 +409,7 @@ internal sealed class SessionAgent : ApplicationContext
         else if (record.IsScroll) ok &= DesktopNative.InjectWheel(record.Wheel * 120, record.Pan * 120);
         else if (record.IsButton)
         {
-            var (down, up) = DesktopNative.ButtonFlags(record.Button);
-            var sent = DesktopNative.InjectMouse(0, 0, record.Down ? down : up);
-            if (record.Down) heldButtons |= up; else if (sent) heldButtons &= ~up;
-            ok &= sent;
+            ok &= buttons.Apply(record.Button, record.Down, DesktopNative.InjectButton);
         }
         else if (record.IsMotion)
         {
@@ -444,11 +440,10 @@ internal sealed class SessionAgent : ApplicationContext
     private bool ReleaseHeld()
     {
         owedReleases.AddRange(keyboard.ReleaseAll()); owedReleases.AddRange(media.ReleaseAll());
-        owedButtons |= heldButtons; heldButtons = 0; ArmRepeat();
+        ArmRepeat();
         var retry = owedReleases.ToArray(); owedReleases.Clear();
         var ok = ApplyKeys(retry);
-        if (owedButtons != 0 && DesktopNative.InjectMouse(0, 0, owedButtons)) owedButtons = 0;
-        ok &= owedButtons == 0;
+        ok &= buttons.ReleaseAll(DesktopNative.InjectButton);
         releasePending = !ok;
         return ok;
     }

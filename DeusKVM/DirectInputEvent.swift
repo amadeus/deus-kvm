@@ -67,7 +67,7 @@ struct DirectInputEvent: Sendable {
             guard dx != 0 || dy != 0 else { return nil }
             kind = .motion(dx, dy)
         case .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp:
-            guard let button = Self.mouseButton(for: type) else { return nil }
+            guard let button = Self.mouseButton(for: type, event: event) else { return nil }
             kind = .button(button.0, button.1)
         case .scrollWheel:
             let wheel = Self.clampInt8(event.getIntegerValueField(.scrollWheelEventDeltaAxis1))
@@ -86,14 +86,19 @@ struct DirectInputEvent: Sendable {
         Int8(max(-127, min(127, Int(value))))
     }
 
-    private static func mouseButton(for type: CGEventType) -> (MouseButtons, Bool)? {
+    private static func mouseButton(for type: CGEventType, event: CGEvent) -> (MouseButtons, Bool)? {
         switch type {
         case .leftMouseDown: (.left, true)
         case .leftMouseUp: (.left, false)
         case .rightMouseDown: (.right, true)
         case .rightMouseUp: (.right, false)
-        case .otherMouseDown: (.middle, true)
-        case .otherMouseUp: (.middle, false)
+        case .otherMouseDown, .otherMouseUp:
+            switch event.getIntegerValueField(.mouseEventButtonNumber) {
+            case 2: (.middle, type == .otherMouseDown)
+            case 3: (.back, type == .otherMouseDown)
+            case 4: (.forward, type == .otherMouseDown)
+            default: nil
+            }
         default: nil
         }
     }

@@ -6,6 +6,22 @@ namespace DeusKVM.Companion.Tests;
 public sealed class NetworkInputTests
 {
     [Fact]
+    public void SideButtonsHaveIndependentDataAndFailedReleasesAreRetried()
+    {
+        var state = new MouseButtonState();
+        var events = new List<(uint, int)>();
+        bool Inject(uint flags, int data) { events.Add((flags, data)); return true; }
+        foreach (byte id in new byte[] { 3, 4, 5 })
+        {
+            Assert.True(InputRecord.TryParse([2, 1, 0, 0, 0, 2, 0, 0, 0, id, 1], out var record));
+            Assert.True(state.Apply(record.Button, record.Down, Inject));
+        }
+        Assert.False(state.ReleaseAll((flags, data) => Inject(flags, data) && data != 1));
+        Assert.True(state.ReleaseAll(Inject));
+        Assert.Equal(new[] { (32u, 0), (128u, 1), (128u, 2), (64u, 0), (256u, 1), (256u, 2), (256u, 1) }, events);
+    }
+
+    [Fact]
     public void RecordsParseTheMacsLayout()
     {
         Assert.True(InputRecord.TryParse([1, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0xFE, 0xFF, 0x2C, 0x01], out var motion));
@@ -25,7 +41,7 @@ public sealed class NetworkInputTests
 
     [Theory]
     [InlineData(new byte[] { 1, 0, 0, 0, 0, 0, 0, 0, 0 })]
-    [InlineData(new byte[] { 2, 0, 0, 0, 0, 0, 0, 0, 0, 4, 1 })]
+    [InlineData(new byte[] { 2, 0, 0, 0, 0, 0, 0, 0, 0, 6, 1 })]
     [InlineData(new byte[] { 2, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2 })]
     [InlineData(new byte[] { 9, 0, 0, 0, 0, 0, 0, 0, 0 })]
     [InlineData(new byte[] { 3, 0, 0 })]

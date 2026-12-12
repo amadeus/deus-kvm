@@ -40,6 +40,7 @@ final class CompanionService: ObservableObject {
         var supportsSelection = false
         var supportsReport = false
         var inputNetwork = 0
+        var mouseButtons = 3
     }
 
     func setAvailability(enabled: Bool, allowed: Set<UUID>) {
@@ -182,6 +183,7 @@ final class CompanionService: ObservableObject {
         clients[id]?.supportsSelection = hello.selection == 1
         clients[id]?.supportsReport = hello.report == 1
         clients[id]?.inputNetwork = hello.inputNetwork ?? 0
+        clients[id]?.mouseButtons = hello.mouseButtons ?? 3
         selection.disconnect(id)
         if let name = hello.computerName { onComputerName?(id, name) }
         ready.insert(id)
@@ -218,6 +220,10 @@ final class CompanionService: ObservableObject {
     /// 0 none, 1 pointer only, 2 also keys, media keys and scroll.
     func inputNetworkLevel(_ id: UUID) -> Int {
         ready.contains(id) ? clients[id]?.inputNetwork ?? 0 : 0
+    }
+
+    func mouseButtonCount(_ id: UUID) -> Int {
+        ready.contains(id) ? clients[id]?.mouseButtons ?? 3 : 3
     }
 
     func requestReport(_ id: UUID, token: UInt32) {

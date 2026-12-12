@@ -2,6 +2,26 @@ import CoreGraphics
 import XCTest
 
 final class DirectInputEventTests: XCTestCase {
+    func testOtherMouseButtonsHaveDistinctPressAndReleaseCodes() throws {
+        let event = try XCTUnwrap(CGEvent(
+            mouseEventSource: nil,
+            mouseType: .otherMouseDown,
+            mouseCursorPosition: .zero,
+            mouseButton: .center
+        ))
+        for type in [CGEventType.otherMouseDown, .otherMouseUp] {
+            for number in Int64(2) ... 4 {
+                event.setIntegerValueField(.mouseEventButtonNumber, value: number)
+                let input = try XCTUnwrap(DirectInputEvent(type: type, event: event))
+                guard case let .button(button, down) = input.kind else { return XCTFail("Expected mouse button") }
+                XCTAssertEqual(InputRecord.buttonCode(button), UInt8(number + 1))
+                XCTAssertEqual(down, type == .otherMouseDown)
+            }
+            event.setIntegerValueField(.mouseEventButtonNumber, value: 5)
+            XCTAssertNil(DirectInputEvent(type: type, event: event))
+        }
+    }
+
     func testControlAltForwardDeleteProducesWindowsDeleteReport() throws {
         // macOS emits 0x75 for forward Delete, including Fn+Delete on Apple keyboards.
         let event = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: 0x75, keyDown: true))

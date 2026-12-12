@@ -137,10 +137,12 @@ enum InputRecord {
         )
     }
 
-    /// 1 left, 2 right, 3 middle; the PC maps them to its button flags.
+    /// The companion advertises buttons beyond the original three via HELLO.
     static func buttonCode(_ button: MouseButtons) -> UInt8 {
         if button.contains(.left) { return 1 }
         if button.contains(.right) { return 2 }
+        if button.contains(.back) { return 4 }
+        if button.contains(.forward) { return 5 }
         return 3
     }
 

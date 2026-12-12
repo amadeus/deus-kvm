@@ -27,7 +27,10 @@ final class NetworkPointer {
     func refresh(enabled: Bool, target: UUID?, companion: CompanionService) {
         let wanted = enabled && target.map { companion.supportsInputNetwork($0) } == true
         server.configure(wanted)
-        server.acceptKeys(wanted && target.map { companion.inputNetworkLevel($0) >= 2 } == true)
+        server.acceptKeys(
+            wanted && target.map { companion.inputNetworkLevel($0) >= 2 } == true,
+            mouseButtons: target.map { companion.mouseButtonCount($0) } ?? 3
+        )
         guard wanted, let target, let port = server.currentPort else {
             if !wanted { offered = nil }
             return
