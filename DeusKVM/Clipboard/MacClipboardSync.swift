@@ -172,9 +172,9 @@ final class MacClipboardSync {
         awake = value; reconcile()
     }
 
-    private func reconcile() {
+    private func reconcile(newEpoch: Bool = false) {
         let wanted = target != nil && preference && available && awake && peerAvailable
-        guard wanted != enabled else { return }
+        guard newEpoch || wanted != enabled else { return }
         finder.clear(); peerSequence = nil; deliveredFile = nil
         enabled = wanted; primed = false; fileOffer = nil; transfer.reset(epoch); generation = pasteboard.configure(
             epoch: epoch,
@@ -212,11 +212,10 @@ final class MacClipboardSync {
             let next = CompanionProtocol.read32(data, 0)
             let ready = data[4] == 1
             guard next != epoch || peerAvailable != ready else { return }
-            finder.clear(); peerSequence = nil; deliveredFile = nil
-            epoch = next; peerAvailable = ready; enabled = false
-            transfer.reset(epoch); generation = pasteboard.configure(epoch: epoch, enabled: false)
-            reconcile()
-            if !enabled { acknowledge(id, enabled: false) }
+            epoch = next; peerAvailable = ready
+            // Rotate the transfer and its credentials once, retaining an unchanged local
+            // image only when sharing remains enabled across the ownership change.
+            reconcile(newEpoch: true)
         } else if enabled, primed, type == .fileOffer {
             guard data.count <= 4096, let offer = try? JSONDecoder().decode(ClipboardFileOffer.self, from: data), offer.valid,
                   offer.epoch == epoch, offer.clipboardSequence == peerSequence, deliveredFile != offer.sequence,

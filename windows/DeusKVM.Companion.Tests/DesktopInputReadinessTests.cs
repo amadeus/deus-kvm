@@ -9,6 +9,77 @@ public sealed class DesktopInputReadinessTests
     private static readonly InputDesktopAccess UnlockedDefault = new(true, true, false, SessionLockState.Unlocked);
     private static readonly InputDesktopAccess Winlogon = new(true, false, true, SessionLockState.Unknown);
 
+    private static InputAdmission Input(byte type, long generation = 10, byte modifiers = 0) =>
+        new(InputDisposition.Forward, new InputEvent(type, 1, 0, Dx: 1), false, generation, modifiers);
+
+    [Fact]
+    public void EntryAndContinuousMotionDoNotWaitForClipboardOrFillTheQueue()
+    {
+        var state = new DesktopInputReadiness(); var acknowledged = 0; var moves = 0;
+        state.Begin(1, 10, () => acknowledged++);
+        Assert.False(state.Complete(1, 10, UnlockedDefault, () => true));
+        Assert.Equal(1, acknowledged);
+        Assert.True(state.PointerReady);
+        Assert.False(state.Ready);
+        for (var i = 0; i < 1000; i++)
+            Assert.True(state.SubmitInput(1, Input(InputRecord.Motion), UnlockedDefault, () => moves++));
+        Assert.Equal(1000, moves);
+        Assert.Equal(0, state.Count);
+        Assert.False(state.Complete(1, 10, UnlockedDefault, () => true));
+        Assert.True(state.ClipboardInstalled(1, 10));
+        Assert.True(state.Complete(1, 10, UnlockedDefault, () => true));
+        Assert.Equal(1, acknowledged);
+        Assert.Equal(1000, moves);
+    }
+
+    [Theory]
+    [InlineData(InputRecord.Keyboard, 0)]
+    [InlineData(InputRecord.Button, 0)]
+    [InlineData(InputRecord.Consumer, 0)]
+    [InlineData(InputRecord.Scroll, 0)]
+    [InlineData(InputRecord.Motion, 1)]
+    public void MotionCannotOvertakeClipboardDependentInput(byte type, byte modifiers)
+    {
+        var state = new DesktopInputReadiness(); var order = new List<int>();
+        state.Begin(1, 10, () => order.Add(1));
+        Assert.False(state.Complete(1, 10, UnlockedDefault, () => true));
+        Assert.True(state.SubmitInput(1, Input(type, modifiers: modifiers), UnlockedDefault, () => order.Add(2)));
+        Assert.True(state.SubmitInput(1, Input(InputRecord.Motion), UnlockedDefault, () => order.Add(3)));
+        Assert.Equal(new[] { 1 }, order);
+        Assert.True(state.ClipboardInstalled(1, 10));
+        Assert.True(state.Complete(1, 10, UnlockedDefault, () => true));
+        Assert.Equal(new[] { 1, 2, 3 }, order);
+    }
+
+    [Fact]
+    public void EarlyPlacementRequiresReleaseAndRevalidationAndCannotOutliveCapture()
+    {
+        var state = new DesktopInputReadiness(); var acknowledged = 0;
+        state.Begin(1, 10, () => acknowledged++);
+        Assert.False(state.Complete(1, 10, UnlockedDefault, () => false));
+        Assert.False(state.Complete(1, 10, UnlockedDefault, () => true, () => false));
+        Assert.False(state.PointerReady);
+        Assert.Equal(0, acknowledged);
+        Assert.False(state.Complete(1, 10, UnlockedDefault, () => true));
+        Assert.Equal(1, acknowledged);
+        var motion = Input(InputRecord.Motion);
+        Assert.False(state.SubmitInput(2, motion, UnlockedDefault, () => Assert.Fail()));
+        Assert.False(state.SubmitInput(1, Input(InputRecord.Motion, 9), UnlockedDefault, () => Assert.Fail()));
+        Assert.True(state.SubmitInput(1, motion, default, () => Assert.Fail()));
+        state.Cancel();
+        Assert.False(state.PointerReady);
+        state.Begin(2, 11, () => acknowledged++);
+        Assert.False(state.ClipboardInstalled(1, 10));
+        Assert.False(state.Complete(2, 11, UnlockedDefault, () => true));
+        Assert.Equal(2, acknowledged);
+        state.Renew(2, 12);
+        Assert.False(state.PointerReady);
+        Assert.False(state.Complete(2, 12, UnlockedDefault, () => true));
+        Assert.True(state.ClipboardInstalled(2, 12));
+        Assert.True(state.Complete(2, 12, UnlockedDefault, () => true));
+        Assert.Equal(2, acknowledged);
+    }
+
     [Fact]
     public void LockedDefaultPlacesAndAcknowledgesWithoutClipboard()
     {

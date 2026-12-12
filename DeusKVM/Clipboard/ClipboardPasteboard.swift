@@ -28,6 +28,7 @@ final class ClipboardPasteboard: @unchecked Sendable {
     private var permitted = false
     private let queue = DispatchQueue(label: "DeusKVM.clipboard")
     private let board: NSPasteboard
+    private let captureImage: @Sendable (NSPasteboard) -> Data?
     private var retry: DispatchWorkItem?
     private var watch: DispatchSourceTimer?
     private var requestDeadline: TimeInterval = 0
@@ -36,6 +37,9 @@ final class ClipboardPasteboard: @unchecked Sendable {
     private var versions = ClipboardRevision()
     private var priming = true
     private var captured: Snapshot?
+    // Only the encoded local image can survive an epoch change. The offer, credentials
+    // and privacy checks always belong to the new clipboard session.
+    private var cachedImage: (revision: Int, file: ClipboardFile)?
     private var pendingYield = false
     private struct Pending {
         let text: Data?
@@ -65,10 +69,11 @@ final class ClipboardPasteboard: @unchecked Sendable {
 
     init(
         board: NSPasteboard = .general,
+        captureImage: @escaping @Sendable (NSPasteboard) -> Data? = ClipboardImage.capture,
         snapshot: @escaping @Sendable (Snapshot) -> Void,
         yielded: @escaping @Sendable (UInt32, UInt64) -> Void
     ) {
-        self.board = board; self.snapshot = snapshot; self.yielded = yielded
+        self.board = board; self.captureImage = captureImage; self.snapshot = snapshot; self.yielded = yielded
     }
 
     @discardableResult
@@ -81,6 +86,7 @@ final class ClipboardPasteboard: @unchecked Sendable {
             generation = next
             clearImage()
             self.epoch = epoch; self.enabled = enabled
+            if !enabled { cachedImage = nil }
             versions = ClipboardRevision(); pending = nil; file = nil; captured = nil; priming = true; pendingYield = false
             watch?.cancel(); watch = nil
             network.configure(enabled)
@@ -218,6 +224,7 @@ final class ClipboardPasteboard: @unchecked Sendable {
         if versions.observed != revision {
             guard !IsSecureEventInputEnabled() else { return }
             clearImage()
+            if cachedImage?.revision != revision { cachedImage = nil }
             pending = nil
             let types = Set((board.types ?? []).map(\.rawValue))
             var bytes: Data?
@@ -229,10 +236,13 @@ final class ClipboardPasteboard: @unchecked Sendable {
             // Screenshot apps can publish an image and its file URL together.
             // Prefer explicit image data while retaining all privacy exclusions,
             // except for a file manager's copy, whose image is only the file's icon.
-            if types.isDisjoint(with: privateTypes), types.isDisjoint(with: Self.fileIconTypes),
-               let png = ClipboardImage.capture(board)
-            {
-                file = ClipboardFile(png: png)
+            if types.isDisjoint(with: privateTypes), types.isDisjoint(with: Self.fileIconTypes) {
+                if let cachedImage {
+                    file = cachedImage.file
+                } else if let png = captureImage(board), let image = ClipboardFile(png: png) {
+                    cachedImage = (revision, image)
+                    file = image
+                }
             }
             if file == nil, types.isDisjoint(with: Self.excludedTypes),
                let data = board.data(forType: .string), data.count <= ClipboardTransfer.maximumBytes * 2
@@ -288,7 +298,7 @@ final class ClipboardPasteboard: @unchecked Sendable {
         guard canAccess, board.changeCount == revision else { pending = nil; return }
         board.clearContents()
         if board.writeObjects([item]) {
-            versions.imported(board.changeCount); pending = nil; file = nil; network.revoke()
+            versions.imported(board.changeCount); pending = nil; file = nil; cachedImage = nil; network.revoke()
             if let offer = update.file { remoteFile?(offer, board.changeCount, generation) }
             if let image = update.image { importedImage?(image.offer, image.bytes, board.changeCount, generation) }
         }

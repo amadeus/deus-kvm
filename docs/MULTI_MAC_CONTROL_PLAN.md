@@ -8,6 +8,12 @@ selects its controller, before that input is delivered. A Mac already in PC-cont
 can resume immediately from the Windows cursor's current position. A fresh edge entry
 still places the cursor using that Mac's layout.
 
+On a fresh crossing to the unlocked Windows desktop, release the previous controller's
+held input and acknowledge placement as soon as it succeeds. Leading pointer motion can
+then run while the clipboard loads. The first button, key, scroll, media event or
+modifier restoration waits for the controller's clipboard, along with all later input
+in order. Takeover and unlock still require their existing readiness checks.
+
 Explicit Enable/Disable remains a user setting. Taking control never disables another
 Mac or returns it to local mode. Disabling, losing the connection, and an explicit return
 still restore local input. Background traffic, clipboard updates, repeated state snapshots,
@@ -115,8 +121,8 @@ not described as hardware-validated releases.
   input without renewing clipboard ownership. Normal EXIT retains the clipboard partner.
   Restart generation and delayed helper callbacks remain explicit review gates.
 - Phases 2 and 3 accepted together after root review: a shared desktop agent serializes input
-  and ownership; capture-scoped entry acknowledgements release queued Mac input only after
-  placement and clipboard readiness. Controller-bound clipboard leases revoke outstanding
+  and ownership. Originally the entry acknowledgement waited for both placement and
+  clipboard readiness. See the December 12 change below. Controller-bound clipboard leases revoke outstanding
   reads and stale imports, with text/file/image snapshots and lazy Windows rendering.
   Background snapshots, resets and resumed capture metadata cannot acquire ownership.
 - Restart/source/stream/capture/clipboard-epoch fences, atomic edge-return feedback and
@@ -222,3 +228,17 @@ not described as hardware-validated releases.
 - The reported login-screen regression is resolved according to the user's hardware retest.
   Windows-native tests and the broader lock/unlock, clipboard and multi-Mac checklist remain
   pending; the successful regression retest does not establish those separate checks.
+
+## December 12, 2026 — Mac to Windows cursor pause
+
+- Six crossings spent 111–121 ms waiting for the clipboard. Repeating the Mac's PNG
+  conversion at the same cadence took 109–118 ms. Windows now logs `pointerReady`
+  separately from full input readiness so placement can be checked during `ClipboardPending`.
+- The Mac reuses only the local PNG for an unchanged pasteboard revision while sharing
+  stays enabled. Each ownership change still checks privacy and creates a fresh offer.
+- Verified 170 arm64 Mac tests, SwiftFormat and SwiftLint, 285 portable companion tests,
+  the net48 build and installer payload. Two Windows-only CNG tests were skipped on macOS.
+- [ ] On hardware, copy a large screenshot and cross immediately, then cross repeatedly.
+  Check continuous motion, quick edge return, immediate click and drag, and first paste.
+- [ ] Retest takeover between both Macs with distinct clipboards, lock and unlock,
+  and helper restart while a paste is pending. Run the native Windows test suite.

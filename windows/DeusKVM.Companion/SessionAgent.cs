@@ -255,20 +255,19 @@ internal sealed class SessionAgent : ApplicationContext
         var attached = InputDesktop.Attach();
         var desktop = attached ? InputDesktop.Current : null;
         var isDefault = string.Equals(desktop, "Default", StringComparison.OrdinalIgnoreCase);
-        if (refreshSession || !work.Ready || work.ReadyWithoutClipboard || !isDefault || sessionLock != SessionLockState.Unlocked)
+        if (refreshSession || !work.PointerReady || work.ReadyWithoutClipboard || !isDefault || sessionLock != SessionLockState.Unlocked)
             sessionLock = SessionLock.Read(ProcessIdentity.Session);
         return new InputDesktopAccess(attached, isDefault,
             string.Equals(desktop, "Winlogon", StringComparison.OrdinalIgnoreCase), sessionLock);
     }
 
     // Rechecked for every queued action and key repeat, not only the stream's first input.
-    private bool ReadyForInput(Source source, bool refreshSession = false)
+    private bool ReadyForInput(Source source, InputDesktopAccess access)
     {
-        var access = ReadAccess(refreshSession);
         if (!access.Attached) return false;
         if (work.NeedsRenewal(access))
         { ownership.Renew(); BeginOwner(source, renew: true); return false; }
-        return true;
+        return access.Clipboard || access.Secure;
     }
 
     private void Complete(long source, long generation)
@@ -281,9 +280,10 @@ internal sealed class SessionAgent : ApplicationContext
             if (work.NeedsRenewal(access))
             { ownership.Renew(); BeginOwner(selected, renew: true); return; }
             if (work.Complete(source, generation, access, () => !releasePending || ReleaseHeld(),
-                () => ReadyForInput(selected, refreshSession: true))) pendingSince = 0;
+                () => ReadyForInput(selected, ReadAccess(refreshSession: true)))) pendingSince = 0;
             var detail = $"readiness source={source} generation={generation} capture={selected.Capture} " +
-                $"desktop={(access.Attached ? InputDesktop.Current : "unavailable")} session={access.Session} reason={work.Reason} ready={work.Ready} pending={work.Count}";
+                $"desktop={(access.Attached ? InputDesktop.Current : "unavailable")} session={access.Session} reason={work.Reason} " +
+                $"pointerReady={work.PointerReady} ready={work.Ready} pending={work.Count}";
             if (lastReadiness != detail)
             { lastReadiness = detail; Note(detail); ThreadPool.QueueUserWorkItem(_ => EdgeDiagnostics.Write(detail)); }
         }
@@ -377,9 +377,15 @@ internal sealed class SessionAgent : ApplicationContext
         }
         if (admission.Disposition != InputDisposition.Forward) { arrivals.Discarded++; return true; }
         // Revoke a lock-screen readiness grant before the first input reaches the unlocked desktop.
-        if (!ReadyForInput(source) && work.Ready) return false;
-        var generation = ownership.Generation;
-        if (!work.Submit(source.Id, generation, () => source.Delivery.Observe(Inject(source, admission.Record, admission.RestoreModifiers))))
+        var access = ReadAccess();
+        if (!ReadyForInput(source, access))
+        {
+            if (work.Ready) return false;
+            // Unlock can renew the generation during the access check.
+            admission = admission with { Generation = ownership.Generation };
+        }
+        if (!work.SubmitInput(source.Id, admission, access,
+            () => source.Delivery.Observe(Inject(source, admission.Record, admission.RestoreModifiers))))
         { FailSource(source, "Input preparation queue exceeded its limit"); return false; }
         return source.Delivery.Healthy;
     }
@@ -445,7 +451,7 @@ internal sealed class SessionAgent : ApplicationContext
             Interlocked.Exchange(ref deliveringSince, RuntimeCompat.TickCount64);
             try
             {
-                if (!ReadyForInput(source)) return;
+                if (!ReadyForInput(source, ReadAccess())) return;
                 var ok = DesktopNative.InjectKey(key, false);
                 source.Delivery.Observe(ok);
                 if (!ok) { releasePending = true; repeater.Stop(); }

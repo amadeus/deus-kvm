@@ -10,18 +10,20 @@ public enum InputReadinessReason { DesktopUnavailable, SessionUnavailable, Clipb
 
 /// <summary>
 /// The input agent's readiness barrier. A secure desktop needs no user clipboard; an unlocked
-/// Default desktop needs a fresh controller clipboard. Pending entry placement survives helper
-/// recovery, but never a new capture, cancellation or synthetic input reset.
+/// Default desktop allows fresh entry and leading pointer motion while the controller's
+/// clipboard is prepared. Everything from the first other input onward waits in order.
 /// </summary>
 public sealed class DesktopInputReadiness
 {
     private readonly OwnershipWork work = new();
     private Action? entry;
     private bool clipboardInstalled;
+    private bool freshEntry;
     public long Source => work.Source;
     public long Generation => work.Generation;
-    public int Count => work.Count;
+    public int Count => work.Count + (entry is null ? 0 : 1);
     public bool Ready => work.Ready;
+    public bool PointerReady => Ready || (freshEntry && Count == 0 && Reason == InputReadinessReason.ClipboardPending);
     public bool ReadyWithoutClipboard { get; private set; }
     public InputReadinessReason Reason { get; private set; } = InputReadinessReason.DesktopUnavailable;
     public bool Current(long source, long generation) => work.Current(source, generation);
@@ -31,9 +33,14 @@ public sealed class DesktopInputReadiness
         work.Begin(source, generation); clipboardInstalled = ReadyWithoutClipboard = false;
         Reason = InputReadinessReason.DesktopUnavailable;
         entry = placement;
-        if (placement is not null) work.Submit(source, generation, () => { entry = null; placement(); });
+        freshEntry = placement is not null;
     }
-    public void Renew(long source, long generation) => Begin(source, generation, Source == source ? entry : null);
+    public void Renew(long source, long generation)
+    {
+        // Recovery and unlock still require the full grant, even if placement needs a retry.
+        Begin(source, generation, Source == source ? entry : null);
+        freshEntry = false;
+    }
     public bool ClipboardInstalled(long source, long generation)
     {
         if (!Current(source, generation)) return false;
@@ -41,6 +48,18 @@ public sealed class DesktopInputReadiness
         return true;
     }
     public bool Submit(long source, long generation, Action action) => work.Submit(source, generation, action);
+
+    public bool SubmitInput(long source, in InputAdmission input, InputDesktopAccess access, Action action)
+    {
+        // Never move past a queued click or key, or synthesize modifiers during takeover.
+        if (!Ready && PointerReady && access.Clipboard &&
+            input.Record.IsMotion && input.RestoreModifiers == 0 && Current(source, input.Generation))
+        {
+            action();
+            return true;
+        }
+        return Submit(source, input.Generation, action);
+    }
 
     /// <summary>Called before native input, and when the attached desktop changes.</summary>
     public bool NeedsRenewal(InputDesktopAccess access)
@@ -59,12 +78,24 @@ public sealed class DesktopInputReadiness
             : access.Secure ? InputReadinessReason.Secure
             : !access.Clipboard ? InputReadinessReason.SessionUnavailable
             : !clipboardInstalled ? InputReadinessReason.ClipboardPending : InputReadinessReason.Clipboard;
-        if (Reason is not (InputReadinessReason.Secure or InputReadinessReason.Clipboard)) return false;
+        if (Reason == InputReadinessReason.ClipboardPending)
+        {
+            if (!freshEntry || entry is null) return false;
+        }
+        else if (Reason is not (InputReadinessReason.Secure or InputReadinessReason.Clipboard)) return false;
         if (!prepare()) { Reason = InputReadinessReason.ReleasePending; return false; }
         ReadyWithoutClipboard = Reason == InputReadinessReason.Secure;
+        if (entry is not null)
+        {
+            if (beforeAction is not null && !beforeAction()) return false;
+            if (!Current(source, generation) || entry is not { } place) return false;
+            entry = null;
+            place();
+        }
+        if (Reason == InputReadinessReason.ClipboardPending) return false;
         return work.Complete(source, generation, beforeAction);
     }
 
-    public void DiscardPending() { entry = null; work.DiscardPending(); }
-    public void Cancel() { entry = null; clipboardInstalled = ReadyWithoutClipboard = false; work.Cancel(); }
+    public void DiscardPending() { entry = null; freshEntry = false; work.DiscardPending(); }
+    public void Cancel() { entry = null; freshEntry = clipboardInstalled = ReadyWithoutClipboard = false; work.Cancel(); }
 }

@@ -51,6 +51,36 @@ final class ClipboardImageTests: XCTestCase {
         }
     }
 
+    func testImageEncodingSurvivesOnlyEnabledEpochChangesWithTheSameRevision() throws {
+        let board = NSPasteboard(name: .init("DeusKVMTests.\(UUID().uuidString)"))
+        defer { board.releaseGlobally() }
+        let bytes = try png()
+        XCTAssertTrue(board.setData(bytes, forType: .png))
+        let encodes = expectation(description: "initial, new copy, and re-enabled")
+        encodes.expectedFulfillmentCount = 3
+        encodes.assertForOverFulfill = true
+        let epochs = (1 ... 4).map { expectation(description: "epoch \($0)") }
+        let clipboard = ClipboardPasteboard(board: board, captureImage: { board in
+            encodes.fulfill()
+            return ClipboardImage.capture(board)
+        }, snapshot: { value in
+            XCTAssertEqual(value.file?.contentType, "image/png")
+            epochs[Int(value.epoch) - 1].fulfill()
+        }, yielded: { _, _ in })
+        for index in epochs.indices {
+            let epoch = UInt32(index + 1)
+            if index == 2 {
+                board.clearContents()
+                XCTAssertTrue(board.setData(bytes, forType: .png))
+            }
+            if index == 3 { clipboard.configure(epoch: epoch, enabled: false) }
+            clipboard.configure(epoch: epoch, enabled: true)
+            wait(for: [epochs[index]], timeout: 3)
+        }
+        wait(for: [encodes], timeout: 1)
+        clipboard.configure(epoch: 4, enabled: false)
+    }
+
     func testImageSourceRangesAndWireLimits() throws {
         let bytes = try png()
         let source = try XCTUnwrap(ClipboardFile(png: bytes))
