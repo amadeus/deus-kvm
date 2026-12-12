@@ -33,7 +33,9 @@ xcodebuild -project DeusKVM.xcodeproj -scheme DeusKVM -configuration Release \
 mac_app=".build/ReleaseDerivedData/Build/Products/Release/DeusKVM.app"
 codesign --verify --deep --strict "$mac_app"
 mkdir -p releases
-if [[ ${#signing[@]} -gt 0 ]] && xcrun notarytool history "${notary_auth[@]}" >/dev/null 2>&1; then
+if [[ "${DEUSKVM_SKIP_NOTARIZATION:-0}" == 1 ]]; then
+  echo "Skipping notarization for a local build." >&2
+elif [[ ${#signing[@]} -gt 0 ]] && xcrun notarytool history "${notary_auth[@]}" >/dev/null 2>&1; then
   upload="$(mktemp -d)/DeusKVM.zip"
   ditto -c -k --keepParent "$mac_app" "$upload"
   xcrun notarytool submit "$upload" "${notary_auth[@]}" --wait

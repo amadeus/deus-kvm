@@ -242,3 +242,20 @@ not described as hardware-validated releases.
   Check continuous motion, quick edge return, immediate click and drag, and first paste.
 - [ ] Retest takeover between both Macs with distinct clipboards, lock and unlock,
   and helper restart while a paste is pending. Run the native Windows test suite.
+
+## Input recovery and paired releases (2026-12-12)
+
+- [x] Verified blocked-release cleanup, ordered drag coalescing, sealed-frame retries,
+  maximum-size clipboard text, explicit fallback replies, and distinct side buttons
+  with 175 arm64 Mac tests and 288 portable companion tests. Both Swift linters
+  and the Windows solution build passed.
+- [x] Built the root downloads together. Verified the extracted Mac executable is
+  arm64 only and Developer ID signed. Verified the Windows launcher and all 14
+  payload files. The pair check rejected the old Windows ZIP and a v2 HELLO.
+- [ ] On the updated machines, release keys, media keys and mouse buttons during
+  a desktop block. Check for stuck input after recovery without another keystroke.
+- [ ] With a large screenshot copied, cross, click immediately and drag at high
+  polling rate. Check placement, drag direction, release and paste. Test Back,
+  Forward and middle click, including a takeover with both side buttons held.
+- [ ] Check clipboard transfer with 64 KiB of question marks, exercise a network
+  pause during capture and run the two Windows-only CNG tests on Windows.

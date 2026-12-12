@@ -146,6 +146,12 @@ To upgrade either tool, change its version and checksum there.
 `project.yml` contains the development signing team; use your own signing
 configuration when building on another Mac. The deployment target is macOS 13.
 
+To refresh the two ZIPs used by **Setup**, run `python3 scripts/release-pair.py --build`
+on the build Mac. This runs both release scripts, checks the required HELLO
+versions and records both ZIP hashes in `protocol/release-pair.json`. Commit
+the two ZIPs and that file together. CI runs `python3 scripts/release-pair.py`
+to catch a stale download or a change to the required versions.
+
 The project defaults to Apple Silicon. To package a signed optimized app for
 Apple Silicon (arm64) only into the visible `releases/` folder:
 

@@ -8,6 +8,8 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Check paired downloads and HELLO versions
+        run: python3 scripts/release-pair.py
       - name: Install tools
         # Lint tools at the exact versions in ci_scripts/lint-tools.env, the same ones ./build.sh uses.
         run: |
