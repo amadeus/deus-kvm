@@ -31,9 +31,19 @@ struct ClipboardSnapshot: Codable, Sendable {
     }
 
     func encoded() throws -> Data {
-        let data = try JSONEncoder().encode(self)
+        guard (text?.count ?? 0) <= ClipboardTransfer.maximumBytes else { throw CompanionProtocol.Failure.malformed }
+        // Base64 can contain many slashes. Escaping them can put valid 64 KiB text over the wire limit.
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        let data = try encoder.encode(self)
         guard data.count <= Self.maximumBytes else { throw CompanionProtocol.Failure.malformed }
         return data
+    }
+
+    /// Windows is waiting for an explicit answer before it can drain queued clicks and keys.
+    func responseData() -> Data {
+        if let data = try? encoded() { return data }
+        return Data(#"{"epoch":\#(epoch),"generation":\#(generation),"revision":\#(revision),"kind":"unavailable"}"#.utf8)
     }
 }
 

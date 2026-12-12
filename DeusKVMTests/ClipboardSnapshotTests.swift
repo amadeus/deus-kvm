@@ -59,7 +59,7 @@ final class ClipboardSnapshotTests: XCTestCase {
             epoch: 3, generation: 4, revision: 8, text: nil, file: nil, network: nil, shareable: true
         )
         XCTAssertEqual(ClipboardSnapshot(epoch: 3, generation: 9, snapshot: empty).kind, .empty)
-        let bytes = Data(repeating: 65, count: ClipboardTransfer.maximumBytes)
+        let bytes = Data(repeating: 63, count: ClipboardTransfer.maximumBytes) // "???" becomes "Pz8/" in base64
         let source = ClipboardPasteboard.Snapshot(
             epoch: 3, generation: 4, revision: 8, text: bytes, file: nil, network: nil, shareable: true
         )
@@ -70,6 +70,21 @@ final class ClipboardSnapshotTests: XCTestCase {
         XCTAssertEqual(decoded.text, bytes)
         XCTAssertEqual(decoded.revision, 8)
         XCTAssertEqual(decoded.generation, 9)
+    }
+
+    func testOversizedTextStillAnswersTheWaitingGeneration() throws {
+        let source = ClipboardPasteboard.Snapshot(
+            epoch: 3, generation: 4, revision: 8, text: Data(count: ClipboardTransfer.maximumBytes + 1),
+            file: nil, network: nil, shareable: true
+        )
+        let reply = ClipboardSnapshot(epoch: 3, generation: 9, snapshot: source)
+        XCTAssertThrowsError(try reply.encoded())
+        let answer = try JSONDecoder().decode(ClipboardSnapshot.self, from: reply.responseData())
+        XCTAssertEqual(answer.kind, .unavailable)
+        XCTAssertNil(answer.text)
+        XCTAssertEqual(answer.epoch, 3)
+        XCTAssertEqual(answer.generation, 9)
+        XCTAssertEqual(answer.revision, 8)
     }
 
     func testSnapshotRequestRequiresExplicitMarkerAndGeneration() throws {

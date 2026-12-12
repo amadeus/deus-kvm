@@ -240,7 +240,6 @@ final class MacClipboardSync {
     private func sendSnapshot(_ id: UUID, request: ClipboardSnapshotRequest, snapshot: ClipboardPasteboard.Snapshot?) {
         snapshotRevision = snapshot?.revision
         let reply = ClipboardSnapshot(epoch: request.epoch, generation: request.generation, snapshot: snapshot)
-        guard let data = try? reply.encoded() else { return }
-        service.sendClipboard(.clipboardSnapshot, payload: data, to: id)
+        service.sendClipboard(.clipboardSnapshot, payload: reply.responseData(), to: id)
     }
 }
