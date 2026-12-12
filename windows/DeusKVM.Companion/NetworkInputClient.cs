@@ -107,7 +107,7 @@ internal sealed class NetworkInputClient : IDisposable
     {
         var clientNonce = RuntimeCompat.RandomBytes(32);
         var serverNonce = new byte[32];
-        wire.Send(clientNonce);
+        SendAll(wire, clientNonce);
         ReceiveExactly(wire, serverNonce, 32);
         var secret = Convert.FromBase64String(offer.Key);
         FileNetworkCrypto incoming, outgoing;
@@ -132,7 +132,7 @@ internal sealed class NetworkInputClient : IDisposable
                 var owner = Feedback();
                 outgoing.Seal(InputRecord.ScopedAck(sequence, received, !canInject, owner.Leave,
                     owner.Capture, owner.Ownership, owner.Owns, deferred), ack);
-                wire.Send(ack);
+                SendAll(wire, ack);
                 pacer.Sent(sequence, !canInject, owner.LeaveSerial, System.Diagnostics.Stopwatch.GetTimestamp());
             }
             while (!lifetime.IsCancellationRequested)
@@ -180,6 +180,17 @@ internal sealed class NetworkInputClient : IDisposable
                 if (pacer.Fresh(Feedback().LeaveSerial))
                     Acknowledge(pacer.Pending ?? pacer.LastAcked ?? sequence, pacer.Pending is null ? InputRecord.Clock() : pacer.PendingReceived, deferred: true);
             }
+        }
+    }
+
+    private static void SendAll(Socket wire, byte[] data)
+    {
+        var offset = 0;
+        while (offset < data.Length)
+        {
+            var written = wire.Send(data, offset, data.Length - offset, SocketFlags.None);
+            if (written <= 0) throw new IOException("Stream closed while sending");
+            offset += written;
         }
     }
 

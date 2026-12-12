@@ -9,8 +9,7 @@ import os
 /// It uses a BSD socket on a dedicated thread rather than Network.framework: a pointer step is
 /// written to the socket the moment it is captured, with no dispatch hop, and acknowledgements
 /// are read by a blocking recv on the same thread. Sends use MSG_DONTWAIT so the input queue
-/// that calls `send` is never blocked; a step that cannot be queued at once is dropped (motion
-/// coalesces, the stall check closes a truly stuck link). The same thread pings and checks for
+/// that calls `send` is never blocked. Sealed bytes wait in order for socket writability. The same thread pings and checks for
 /// stalls when `InputStreamState.nextCheck` comes due, with no periodic timer: at rest it wakes
 /// once a second for the ping. All mutable state is under `lock`;
 /// `isUp`, `carrier` and `currentPort` are readable from any thread.
@@ -30,6 +29,8 @@ final class InputNetworkServer: @unchecked Sendable {
     private var secret: Data?
     private var incoming: FileNetworkCrypto?
     private var outgoing: FileNetworkCrypto?
+    private var frames = InputFrameBuffer()
+    private var writable: DispatchSourceWrite?
     private var state = InputStreamState()
     private var stalledOut = false
     private var sessionStalls = 0
@@ -172,16 +173,15 @@ final class InputNetworkServer: @unchecked Sendable {
     }
 
     private func stop(reason: String) {
-        let (listen, conn): (Int32, Int32) = lock.withLock {
+        let listen = lock.withLock {
             running = false
             secret = nil
-            let (l, c) = (listenFD, connFD)
-            listenFD = -1; connFD = -1
+            dropConnectionLocked() // serve owns the close
+            let listener = listenFD
+            listenFD = -1
             port = nil
-            setUpLocked(false)
-            return (l, c)
+            return listener
         }
-        if conn >= 0 { shutdown(conn, SHUT_RDWR); close(conn) }
         if listen >= 0 { close(listen) } // unblocks accept()
         note(reason)
     }
@@ -212,6 +212,7 @@ final class InputNetworkServer: @unchecked Sendable {
     private func serve(_ fd: Int32) {
         var one: Int32 = 1
         setsockopt(fd, Int32(IPPROTO_TCP), TCP_NODELAY, &one, socklen_t(MemoryLayout<Int32>.size))
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
         var timeout = timeval(tv_sec: 1, tv_usec: 0) // wake to re-check `running`
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
 
@@ -301,18 +302,50 @@ final class InputNetworkServer: @unchecked Sendable {
 
     // MARK: Socket I/O
 
-    /// Lock held. Seals and writes one record without blocking; a step that will not fit is
-    /// dropped (motion tolerates it), a hard error shuts the connection for the recv loop.
     private func writeLocked(_ unscoped: Data) {
+        guard connFD >= 0, up else { return }
         let record = InputRecord.scoped(unscoped, capture: capture)
-        guard connFD >= 0, up, let sealed = try? outgoing?.seal(record), sealed.count <= 255 else { return }
+        guard let sealed = try? outgoing?.seal(record), sealed.count <= 255 else { dropConnectionLocked(); return }
         var frame = Data([UInt8(sealed.count)])
         frame.append(sealed)
+        guard frames.enqueue(frame) else { dropConnectionLocked(); return }
+        if writable == nil { flushLocked() }
+    }
+
+    private func flushLocked() {
         let fd = connFD
-        let sent = frame.withUnsafeBytes { Darwin.send(fd, $0.baseAddress, frame.count, Int32(MSG_DONTWAIT)) }
-        if sent == frame.count { return }
-        if sent < 0, errno == EAGAIN || errno == EWOULDBLOCK { return } // drop
-        shutdown(fd, SHUT_RDWR) // partial or hard error: the stream is corrupt, end it
+        let ok = frames.flush { bytes in
+            bytes.withUnsafeBytes { raw in
+                while true {
+                    let n = Darwin.send(fd, raw.baseAddress, raw.count, Int32(MSG_DONTWAIT))
+                    if n > 0 { return n }
+                    if n < 0, errno == EINTR { continue }
+                    if n < 0, errno == EAGAIN || errno == EWOULDBLOCK { return 0 }
+                    return -1
+                }
+            }
+        }
+        guard ok else { dropConnectionLocked(); return }
+        if frames.isEmpty {
+            writable?.cancel()
+            writable = nil
+        } else if writable == nil {
+            // A dispatch source owns its descriptor until cancellation completes.
+            // Watch a duplicate so the reader can close its socket independently.
+            let watch = dup(fd)
+            guard watch >= 0 else { dropConnectionLocked(); return }
+            let source = DispatchSource.makeWriteSource(fileDescriptor: watch, queue: .global(qos: .userInitiated))
+            source.setCancelHandler { close(watch) }
+            source.setEventHandler { [weak self] in
+                guard let self else { return }
+                lock.withLock {
+                    guard self.writable?.handle == UInt(watch) else { return }
+                    self.flushLocked()
+                }
+            }
+            writable = source
+            source.activate()
+        }
     }
 
     private func sendAll(_ fd: Int32, _ data: Data) -> Bool {
@@ -349,7 +382,12 @@ final class InputNetworkServer: @unchecked Sendable {
 
     private func setUpLocked(_ value: Bool) {
         up = value
-        if !value { blocked = false }
+        if !value {
+            writable?.cancel()
+            writable = nil
+            frames = InputFrameBuffer()
+            blocked = false
+        }
     }
 
     private func setBlockedLocked(_ value: Bool) {

@@ -331,3 +331,29 @@ struct InputStreamState: Sendable, Equatable {
         return build(lastSent, InputRecord.clock(uptime: now))
     }
 }
+
+/// Sealing advances an implicit counter. Even a partially sent frame must finish
+/// before the next one, across capture changes on the same connection.
+struct InputFrameBuffer {
+    private var pending = Data()
+    var isEmpty: Bool {
+        pending.isEmpty
+    }
+
+    mutating func enqueue(_ frame: Data) -> Bool {
+        guard frame.count <= 256 * 1024 - pending.count else { return false }
+        if pending.isEmpty { pending = frame } else { pending.append(frame) }
+        return true
+    }
+
+    /// Zero means wait for writability. A negative result ends this connection.
+    mutating func flush(_ send: (Data) -> Int) -> Bool {
+        while !pending.isEmpty {
+            let count = send(pending)
+            guard count >= 0, count <= pending.count else { return false }
+            if count == 0 { break }
+            if count == pending.count { pending = Data() } else { pending.removeFirst(count) }
+        }
+        return true
+    }
+}

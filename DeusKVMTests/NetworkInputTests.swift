@@ -1,6 +1,36 @@
 import XCTest
 
 final class NetworkInputTests: XCTestCase {
+    func testShortWriteAndBackpressurePreserveSealedFrameOrder() throws {
+        let key = FileNetworkCrypto.random()
+        var sender = FileNetworkCrypto(secret: key, client: key, server: key, direction: "server", purpose: "input")
+        var receiver = sender
+        var buffer = InputFrameBuffer()
+        var wire = Data()
+        let first = try sender.seal(Data([1, 2, 3]))
+        let second = try sender.seal(Data([4]))
+        XCTAssertTrue(buffer.enqueue(first))
+        XCTAssertTrue(buffer.flush { bytes in
+            guard wire.isEmpty else { return 0 }
+            wire.append(bytes.prefix(3))
+            return 3
+        })
+        XCTAssertFalse(buffer.isEmpty)
+        XCTAssertTrue(buffer.enqueue(second))
+        XCTAssertTrue(buffer.flush { _ in 0 })
+        XCTAssertTrue(buffer.flush { bytes in wire.append(bytes); return bytes.count })
+        XCTAssertTrue(buffer.isEmpty)
+        XCTAssertEqual(try receiver.open(Data(wire.prefix(first.count))), Data([1, 2, 3]))
+        XCTAssertEqual(try receiver.open(Data(wire.dropFirst(first.count))), Data([4]))
+    }
+
+    func testWriteBufferBoundsAndPermanentFailure() {
+        var buffer = InputFrameBuffer()
+        XCTAssertTrue(buffer.enqueue(Data([1])))
+        XCTAssertFalse(buffer.enqueue(Data(count: 256 * 1024)))
+        XCTAssertFalse(buffer.flush { _ in -1 })
+    }
+
     private func acknowledgement(_ bytes: [UInt8], capture: UInt64 = 0, ownership: UInt64 = 0) -> Data {
         Data(bytes) + CompanionProtocol.u64(capture) + CompanionProtocol.u64(ownership)
     }
