@@ -1,5 +1,12 @@
 # DeusKVM: implementation plan
 
+### Windows tray icon — 2026-12-16
+
+The tray uses a full-width white keyboard on a transparent background. The
+installer and settings dialogs keep the original app icon. Windows rendered
+all nine sizes correctly. A visual check on the taskbar at different display
+scales is pending.
+
 ### Bluetooth removed: the companion link and discovery on the network — 2026-11-22 (branch `network-only`)
 
 Everything now travels over the local network. The PC's service (its "link worker",

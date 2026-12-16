@@ -9,7 +9,7 @@ func rounded(_ rect: NSRect, _ radius: CGFloat) -> NSBezierPath {
     NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
 }
 
-func render(_ size: Int) -> Data {
+func render(_ size: Int, units: CGFloat, draw: () -> Void) -> Data {
     let bitmap = NSBitmapImageRep(
         bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size,
         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
@@ -18,9 +18,14 @@ func render(_ size: Int) -> Data {
     let context = NSGraphicsContext(bitmapImageRep: bitmap)!
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = context
-    let scale = CGFloat(size) / 1024
+    let scale = CGFloat(size) / units
     context.cgContext.scaleBy(x: scale, y: scale)
+    draw()
+    NSGraphicsContext.restoreGraphicsState()
+    return bitmap.representation(using: .png, properties: [:])!
+}
 
+func drawAppIcon() {
     let tile = rounded(NSRect(x: 64, y: 64, width: 896, height: 896), 204)
     NSGraphicsContext.saveGraphicsState()
     let shadow = NSShadow()
@@ -61,12 +66,34 @@ func render(_ size: Int) -> Data {
     rounded(NSRect(x: 262, y: 398, width: 70, height: 54), 12).fill()
     rounded(NSRect(x: 348, y: 398, width: 328, height: 54), 12).fill()
     rounded(NSRect(x: 692, y: 398, width: 70, height: 54), 12).fill()
-    NSGraphicsContext.restoreGraphicsState()
-    return bitmap.representation(using: .png, properties: [:])!
+}
+
+/// Use the full tray width and leave enough space between keys at 16 px.
+func drawTrayIcon(size: Int) {
+    NSColor.white.setStroke()
+    NSColor.white.setFill()
+    let keyboard = rounded(NSRect(x: 0.5, y: 3.5, width: 15, height: 9), 1.5)
+    keyboard.lineWidth = 1
+    keyboard.stroke()
+
+    // Snap the smallest keys to single pixels so adjacent keys stay distinct.
+    let key: CGFloat = size == 16 ? 1 : 1.25
+    func drawKey(_ x: CGFloat, _ y: CGFloat, width: CGFloat) {
+        let rect = NSRect(x: x, y: y, width: width, height: key)
+        rounded(size == 16 ? NSIntegralRectWithOptions(rect, .alignAllEdgesNearest) : rect, 0.25).fill()
+    }
+    for y in [11 - key, 8 - key / 2] {
+        for column in 0 ..< 6 {
+            drawKey(2 + CGFloat(column) * (12 - key) / 5, y, width: key)
+        }
+    }
+    drawKey(2, 5, width: key)
+    drawKey(4, 5, width: 8)
+    drawKey(14 - key, 5, width: key)
 }
 
 let sizes = [16, 32, 48, 64, 128, 256, 512, 1024]
-let images = Dictionary(uniqueKeysWithValues: sizes.map { ($0, render($0)) })
+let images = Dictionary(uniqueKeysWithValues: sizes.map { ($0, render($0, units: 1024, draw: drawAppIcon)) })
 let manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: assets.appendingPathComponent("Contents.json")))
     as! [String: Any]
 for image in manifest["images"] as! [[String: String]] {
@@ -75,27 +102,34 @@ for image in manifest["images"] as! [[String: String]] {
     try images[size * scale]!.write(to: assets.appendingPathComponent(image["filename"]!))
 }
 
-// ICO supports PNG frames; package native resolutions for Windows DPI scaling.
-var ico = Data()
-func appendWord(_ value: some FixedWidthInteger) {
-    var little = value.littleEndian
-    withUnsafeBytes(of: &little) { ico.append(contentsOf: $0) }
+/// Package native PNG resolutions for Windows DPI scaling.
+func writeIcon(_ name: String, sizes: [Int], image: (Int) -> Data) throws {
+    var ico = Data()
+    func appendWord(_ value: some FixedWidthInteger) {
+        var little = value.littleEndian
+        withUnsafeBytes(of: &little) { ico.append(contentsOf: $0) }
+    }
+
+    let frames = sizes.map(image)
+    appendWord(UInt16(0)); appendWord(UInt16(1)); appendWord(UInt16(sizes.count))
+    var offset = 6 + 16 * sizes.count
+    for (size, data) in zip(sizes, frames) {
+        let dimension = UInt8(size == 256 ? 0 : size)
+        ico.append(contentsOf: [dimension, dimension, 0, 0])
+        appendWord(UInt16(1)); appendWord(UInt16(32))
+        appendWord(UInt32(data.count)); appendWord(UInt32(offset))
+        offset += data.count
+    }
+
+    for frame in frames {
+        ico.append(frame)
+    }
+    try ico.write(to: root.appendingPathComponent("windows/DeusKVM.Companion/\(name)"))
 }
 
-let windowsSizes = sizes.filter { $0 <= 256 }
-appendWord(UInt16(0)); appendWord(UInt16(1)); appendWord(UInt16(windowsSizes.count))
-var offset = 6 + 16 * windowsSizes.count
-for size in windowsSizes {
-    let data = images[size]!
-    ico.append(contentsOf: [UInt8(size == 256 ? 0 : size), UInt8(size == 256 ? 0 : size), 0, 0])
-    appendWord(UInt16(1)); appendWord(UInt16(32))
-    appendWord(UInt32(data.count)); appendWord(UInt32(offset))
-    offset += data.count
+try writeIcon("AppIcon.ico", sizes: sizes.filter { $0 <= 256 }) { images[$0]! }
+try writeIcon("TrayIcon.ico", sizes: [16, 20, 24, 28, 32, 36, 40, 48, 64]) { size in
+    render(size, units: 16) { drawTrayIcon(size: size) }
 }
 
-for size in windowsSizes {
-    ico.append(images[size]!)
-}
-
-try ico.write(to: root.appendingPathComponent("windows/DeusKVM.Companion/AppIcon.ico"))
-print("Generated Mac app icons and Windows AppIcon.ico")
+print("Generated Mac app icons and Windows AppIcon.ico and TrayIcon.ico")
