@@ -124,7 +124,8 @@ internal static class DesktopNative
         var info = new MonitorInfoEx { Size = Marshal.SizeOf<MonitorInfoEx>() };
         if (!GetMonitorInfo(monitor, ref info)) return null;
         var bounds = info.Monitor;
-        var dpi = GetDpiForMonitor(monitor, 0, out var value, out _) == 0 ? (int)value : 96;
+        // Keep an unavailable DPI distinct from a measured 100% scale.
+        var dpi = GetDpiForMonitor(monitor, 0, out var value, out _) == 0 ? (int)value : 0;
         return new MonitorInfo(info.Device, bounds.Left, bounds.Top, bounds.Right - bounds.Left, bounds.Bottom - bounds.Top,
             dpi, (info.Flags & 1) != 0);
     }

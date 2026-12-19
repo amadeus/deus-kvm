@@ -130,8 +130,8 @@ final class EdgeSwitchCoordinator: ObservableObject {
             guard let self, isRemote, target == captureTarget, capture == captureToken,
                   let generation = pendingEntry.consume(capture: capture), tap.isCurrent(generation) else { return }
             guard ok else { return returnLocal(reason: "Windows entry was not ready") }
-            let precise = link.companion.supportsPreciseScroll(target)
-            link.input.startInput(generation: generation, capture: capture, network: networkPointer.server, preciseScroll: precise)
+            let scroll = link.companion.scrollSupport(target)
+            link.input.startInput(generation: generation, capture: capture, network: networkPointer.server, scrollSupport: scroll)
         }
         link.companion.onReady = { [weak self] _ in self?._configureCompanion(); self?._refresh() }
         link.companion.onActivity = { [weak self] id in
@@ -373,8 +373,8 @@ final class EdgeSwitchCoordinator: ObservableObject {
         if let monitor = monitors.first(where: { $0.id == pcMonitorID }) ??
             (pcMonitorID.isEmpty ? monitors.first(where: \.primary) ?? monitors.first : nil)
         {
-            let density = matchPointer ? displays.first(where: { $0.id == displayID })?.pointsPerInch : nil
-            let config = PCConfiguration(edge: edge.opposite.wireValue, monitor: monitor.id, macPointsPerInch: density)
+            let density = displays.first(where: { $0.id == displayID })?.pointsPerInch
+            let config = PCConfiguration(edge: edge.opposite.wireValue, monitor: monitor.id, density: density, matchPointer: matchPointer)
             companion.sendJSON(config, type: .config, to: target)
         }
         if isRemote, captureTarget == target, companion.supportsResume(target) {

@@ -4,6 +4,8 @@ import SwiftUI
 struct ControlsSettingsView: View {
     @EnvironmentObject private var coordinator: EdgeSwitchCoordinator
     @State private var recording = false
+    @AppStorage(AppSettings.matchScrollKey) private var matchScroll = true
+    @AppStorage(AppSettings.touchpadScrollKey) private var touchpadScroll = true
     @AppStorage(AppSettings.invertVerticalScrollKey) private var invertVerticalScroll = false
     @AppStorage(AppSettings.invertHorizontalScrollKey) private var invertHorizontalScroll = false
     @AppStorage(AppSettings.scrollSpeedKey) private var scrollSpeed = ScrollAccumulator.defaultSpeed
@@ -54,6 +56,13 @@ struct ControlsSettingsView: View {
                 Toggle("Match Mac pointer movement", isOn: $coordinator.matchPointer)
                     .toggleStyle(.switch)
                     .help("Turn off for games or apps that need relative mouse movement.")
+                Toggle("Match Mac trackpad scrolling", isOn: $matchScroll)
+                    .toggleStyle(.switch)
+                    .help("Adjust swipes and momentum for both displays and Windows scaling. Turn off to restore the previous wheel speed.")
+                Toggle("Use Windows touchpad gestures", isOn: $touchpadScroll)
+                    .toggleStyle(.switch)
+                    .disabled(!matchScroll)
+                    .help("Send two-finger scrolling to supported Windows companions. Turn off to send wheel events instead.")
                 Toggle("Invert vertical scrolling", isOn: $invertVerticalScroll)
                     .toggleStyle(.switch)
                 Toggle("Invert horizontal scrolling", isOn: $invertHorizontalScroll)

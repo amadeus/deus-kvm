@@ -14,14 +14,16 @@ public readonly record struct InputEvent(byte Type, uint Sequence, uint Captured
     public bool IsButton => Type == InputRecord.Button;
     public bool IsKeyboard => Type == InputRecord.Keyboard;
     public bool IsConsumer => Type == InputRecord.Consumer;
-    public bool IsScroll => Type is InputRecord.Scroll or InputRecord.PreciseScroll;
+    public bool IsPointScroll => Type is InputRecord.TouchpadScroll or InputRecord.PointScroll;
+    public bool IsScroll => Type is InputRecord.Scroll or InputRecord.PreciseScroll || IsPointScroll;
 }
 
 /// <summary>
 /// The wire records of the input stream, little-endian. Keyboard (4): modifier bits, a count and
 /// that many page-7 usages; consumer (5): one u16 page-12 usage, 0 for none; scroll (6): wheel
-/// and pan as i8 steps; precise scroll (8): two i16 deltas at 120 units per notch.
-/// Both decode to Windows wheel units, already scaled and inverted on the Mac. The Mac
+/// and pan as i8 steps; precise wheel (8), native pan (9) and point-based wheel (10) have two i16 deltas.
+/// Records 9 and 10 describe Mac point travel and can be adjusted for the display.
+/// All decode to Windows wheel units, already scaled and inverted on the Mac. The Mac
 /// sends each one sealed and prefixed by its sealed length; the PC answers every record with a
 /// sealed twelve-byte acknowledgement per read carrying the last sequence, its own clock and
 /// flags: bit 0 says the PC cannot inject right now, so the Mac holds input
@@ -31,6 +33,7 @@ public readonly record struct InputEvent(byte Type, uint Sequence, uint Captured
 public static class InputRecord
 {
     public const byte Motion = 1, Button = 2, Ping = 3, Keyboard = 4, Consumer = 5, Scroll = 6, Reset = 7, PreciseScroll = 8;
+    public const byte TouchpadScroll = 9, PointScroll = 10;
     /// <summary>Keys one keyboard record can carry (the Mac's limit; there is no 6-key rollover).</summary>
     public const int MaxKeys = 32;
     public const int AckLength = 12, SealedAckLength = AckLength + 16;
@@ -73,6 +76,8 @@ public static class InputRecord
                 record = new InputEvent(type, sequence, captured, Wheel: (sbyte)plain[9] * 120, Pan: (sbyte)plain[10] * 120);
                 return true;
             case PreciseScroll when plain.Length == 13:
+            case TouchpadScroll when plain.Length == 13:
+            case PointScroll when plain.Length == 13:
                 record = new InputEvent(type, sequence, captured,
                     Wheel: BinaryPrimitives.ReadInt16LittleEndian(plain.Slice(9)),
                     Pan: BinaryPrimitives.ReadInt16LittleEndian(plain.Slice(11)));

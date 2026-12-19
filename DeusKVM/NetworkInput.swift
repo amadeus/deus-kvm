@@ -1,5 +1,12 @@
 import Foundation
 
+/// All three carry signed wheel units. Only the last two describe Mac point distances.
+enum ScrollDelivery: UInt8, Sendable {
+    case wheel = 8
+    case touchpad = 9
+    case pointWheel = 10
+}
+
 /// Input sent on the local-network stream: pointer motion and buttons, the whole keyboard
 /// state, the held media key and scroll steps.
 enum NetworkInputEvent: Sendable, Equatable {
@@ -10,7 +17,7 @@ enum NetworkInputEvent: Sendable, Equatable {
     /// Already scaled and inverted; HID orientation (wheel up and pan right are positive).
     case scroll(wheel: Int8, pan: Int8)
     /// Signed Windows wheel units (120 per notch), negotiated via HELLO.
-    case preciseScroll(wheel: Int16, pan: Int16)
+    case preciseScroll(wheel: Int16, pan: Int16, delivery: ScrollDelivery = .wheel)
     /// Synthetic capture cleanup; never acquires Windows control.
     case reset
 }
@@ -74,7 +81,6 @@ enum InputRecord {
     /// Keys a keyboard record can carry; the network has no six-key rollover limit.
     static let maxKeys = 32
     static let reset: UInt8 = 7
-    static let preciseScroll: UInt8 = 8
     static let ackLength = 28
     static let ackBlockedFlag: UInt32 = 1
     static let ackLeaveFlag: UInt32 = 2
@@ -115,8 +121,8 @@ enum InputRecord {
         Data([scroll]) + u32(sequence) + u32(captured) + Data([UInt8(bitPattern: wheel), UInt8(bitPattern: pan)])
     }
 
-    static func preciseScroll(sequence: UInt32, captured: UInt32, wheel: Int16, pan: Int16) -> Data {
-        Data([preciseScroll]) + u32(sequence) + u32(captured) + i16(Int32(wheel)) + i16(Int32(pan))
+    static func preciseScroll(sequence: UInt32, captured: UInt32, wheel: Int16, pan: Int16, delivery: ScrollDelivery) -> Data {
+        Data([delivery.rawValue]) + u32(sequence) + u32(captured) + i16(Int32(wheel)) + i16(Int32(pan))
     }
 
     static func scoped(_ record: Data, capture: UInt64) -> Data {
@@ -258,9 +264,9 @@ struct InputStreamState: Sendable, Equatable {
         case let .scroll(wheel, pan):
             scrolls += 1
             build = { InputRecord.scroll(sequence: $0, captured: $1, wheel: wheel, pan: pan) }
-        case let .preciseScroll(wheel, pan):
+        case let .preciseScroll(wheel, pan, delivery):
             scrolls += 1
-            build = { InputRecord.preciseScroll(sequence: $0, captured: $1, wheel: wheel, pan: pan) }
+            build = { InputRecord.preciseScroll(sequence: $0, captured: $1, wheel: wheel, pan: pan, delivery: delivery) }
         case .reset:
             build = { Data([InputRecord.reset]) + CompanionProtocol.u32($0) + CompanionProtocol.u32($1) }
         case let .motion(dx, dy):

@@ -13,13 +13,25 @@ public sealed record PointerDisplay(MonitorInfo Monitor, int LongSideMm)
         return sum % 256 == 0 ? Math.Max(edid[21], edid[22]) * 10 : 0;
     }
 
+    private double? PixelsPerInch
+    {
+        get
+        {
+            var ppi = LongSideMm > 0 ? Math.Max(Monitor.W, Monitor.H) * 25.4 / LongSideMm : 0;
+            return ppi is >= 20 and <= 1000 ? ppi : null;
+        }
+    }
+
+    // Pans move content in logical units. Windows draws Dpi / 96 physical
+    // pixels per unit, so account for this once when matching physical travel.
+    public double? ScrollUnitsPerInch => Monitor.Dpi > 0 ? PixelsPerInch * 96 / Monitor.Dpi : null;
+
     // Pixels per thousand Quartz points. Fall back to a Windows logical unit per
     // point only when the monitor doesn't provide usable physical dimensions.
     public int Gain(double? macPointsPerInch)
     {
         if (macPointsPerInch is not (>= 20 and <= 600)) return 0;
-        var ppi = LongSideMm > 0 ? Math.Max(Monitor.W, Monitor.H) * 25.4 / LongSideMm : 0;
-        var ratio = ppi is >= 20 and <= 1000 ? ppi / macPointsPerInch.Value : Monitor.Dpi / 96.0;
+        var ratio = PixelsPerInch / macPointsPerInch.Value ?? (Monitor.Dpi > 0 ? Monitor.Dpi / 96.0 : 1);
         return ratio is >= 0.1 and <= 10 ? (int)Math.Round(ratio * 1000) : 0;
     }
 }
@@ -53,7 +65,7 @@ public sealed class PointerMotion
         previous = null;
     }
 
-    private PointerDisplay? At(int x, int y)
+    public PointerDisplay? At(int x, int y)
     {
         foreach (var display in displays)
             if (display.Monitor.Contains(x, y)) return display;

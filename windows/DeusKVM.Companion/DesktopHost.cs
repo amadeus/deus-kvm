@@ -36,6 +36,7 @@ internal sealed class DesktopHost(DesktopRole role, Action<DesktopMessage> recei
     private Channel<DesktopMessage>? outgoing;
     private uint sessionId = uint.MaxValue;
     private string? userSid;
+    public string? UserSid => process is null ? null : userSid;
     private long lastMessage;
     private long generation;
     public long Generation => Interlocked.Read(ref generation);

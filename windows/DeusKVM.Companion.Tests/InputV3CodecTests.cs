@@ -31,7 +31,10 @@ public sealed class InputV3CodecTests
                 case InputRecord.Consumer: Assert.Equal(0xE9, record.Usage); break;
                 case InputRecord.Scroll: Assert.Equal(-360, record.Wheel); Assert.Equal(120, record.Pan); break;
                 case InputRecord.PreciseScroll:
+                case InputRecord.TouchpadScroll:
+                case InputRecord.PointScroll:
                     Assert.True(record.IsScroll);
+                    Assert.Equal(record.Type != InputRecord.PreciseScroll, record.IsPointScroll);
                     Assert.Equal(-30, record.Wheel);
                     Assert.Equal(300, record.Pan);
                     break;

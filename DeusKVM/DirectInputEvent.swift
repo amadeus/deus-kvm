@@ -1,7 +1,15 @@
-import CoreGraphics
+import AppKit
 import Foundation
 
 struct DirectInputEvent: Sendable {
+    typealias ScrollDelta = (wheel: Double, pan: Double)
+
+    struct ContinuousScroll: Sendable {
+        let points: ScrollDelta
+        let lines: ScrollDelta?
+        var isGesture = false
+    }
+
     enum Kind: Sendable {
         case keyDown(Keycode)
         case keyUp(Keycode)
@@ -10,7 +18,7 @@ struct DirectInputEvent: Sendable {
         /// Pointer deltas as macOS reported them (the stream carries them unclamped).
         case motion(Int32, Int32)
         case button(MouseButtons, Bool)
-        case scroll(wheel: Int8, pan: Int8, precise: (wheel: Double, pan: Double)? = nil)
+        case scroll(wheel: Int8, pan: Int8, precise: ContinuousScroll? = nil)
     }
 
     let kind: Kind
@@ -83,13 +91,26 @@ struct DirectInputEvent: Sendable {
         // Quartz's horizontal direction is opposite HID AC Pan / Windows.
         // Clamp before negating so extreme source values cannot overflow.
         let pan = -clampInt8(event.getIntegerValueField(.scrollWheelEventDeltaAxis2))
-        // Quartz rounds continuous deltas to whole lines even during the momentum tail.
-        // Keep the fractional lines alongside the original steps for older companions.
-        var precise: (wheel: Double, pan: Double)?
+        var precise: ContinuousScroll?
         if event.getIntegerValueField(.scrollWheelEventIsContinuous) != 0 {
+            // AppKit can report point movement even when both Quartz line fields are zero.
+            // Copy only the deltas on the tap thread. Momentum arrives as its own events.
+            let points: ScrollDelta = autoreleasepool {
+                if let native = NSEvent(cgEvent: event), native.hasPreciseScrollingDeltas {
+                    return (native.scrollingDeltaY, -native.scrollingDeltaX)
+                }
+                return (
+                    Double(event.getIntegerValueField(.scrollWheelEventPointDeltaAxis1)),
+                    -Double(event.getIntegerValueField(.scrollWheelEventPointDeltaAxis2))
+                )
+            }
             let y = event.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1)
             let x = event.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2)
-            if y != 0 || x != 0 { precise = (y, -x) }
+            let lines: ScrollDelta? = y != 0 || x != 0 ? (y, -x) : nil
+            if points.wheel == 0, points.pan == 0, lines == nil, wheel == 0, pan == 0 { return nil }
+            let gesture = event.getIntegerValueField(.scrollWheelEventScrollPhase) != 0
+                || event.getIntegerValueField(.scrollWheelEventMomentumPhase) != 0
+            precise = ContinuousScroll(points: points, lines: lines, isGesture: gesture)
         }
         guard wheel != 0 || pan != 0 || precise != nil else { return nil }
         return .scroll(wheel: wheel, pan: pan, precise: precise)

@@ -9,12 +9,23 @@ final class CompanionProtocolTests: XCTestCase {
         XCTAssertEqual(EdgeDisplay.density(points: CGSize(width: 1440, height: 2560), millimeters: panel), density)
         XCTAssertEqual(EdgeDisplay.density(points: CGSize(width: 1280, height: 720), millimeters: panel), density / 2)
         XCTAssertNil(EdgeDisplay.density(points: panel, millimeters: .zero))
-        var config = PCConfiguration(edge: 1, monitor: "pc", macPointsPerInch: density)
+        let config = PCConfiguration(edge: 1, monitor: "pc", density: density, matchPointer: true)
         let encoded = try JSONEncoder().encode(config)
         let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
         XCTAssertEqual(fields["macPointsPerInch"] as? Double, density)
-        config.macPointsPerInch = nil
-        XCTAssertFalse(try JSONEncoder().encode(config).contains(Data("macPointsPerInch".utf8)))
+        XCTAssertEqual(fields["scrollPointsPerInch"] as? Double, density)
+    }
+
+    func testScrollDensitySurvivesRelativePointerModeAndIsOptional() throws {
+        let relative = PCConfiguration(edge: 1, monitor: "pc", density: 94, matchPointer: false)
+        let encoded = try JSONEncoder().encode(relative)
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        XCTAssertNil(fields["macPointsPerInch"])
+        XCTAssertEqual(fields["scrollPointsPerInch"] as? Double, 94)
+        let missing = PCConfiguration(edge: 1, monitor: "pc", density: nil, matchPointer: true)
+        let data = try JSONEncoder().encode(missing)
+        XCTAssertFalse(data.contains(Data("scrollPointsPerInch".utf8)))
+        XCTAssertEqual(try JSONDecoder().decode(PCConfiguration.self, from: data), missing)
     }
 
     func testProblemReportMessagesAndHelloCapability() throws {

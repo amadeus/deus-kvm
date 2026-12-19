@@ -51,8 +51,14 @@ final class NetworkInputV3Tests: XCTestCase {
                 record = InputRecord.consumer(sequence: fixture.sequence, captured: fixture.captured, key: .volumeUp)
             case InputRecord.scroll:
                 record = InputRecord.scroll(sequence: fixture.sequence, captured: fixture.captured, wheel: -3, pan: 1)
-            case InputRecord.preciseScroll:
-                record = InputRecord.preciseScroll(sequence: fixture.sequence, captured: fixture.captured, wheel: -30, pan: 300)
+            case ScrollDelivery.wheel.rawValue, ScrollDelivery.touchpad.rawValue, ScrollDelivery.pointWheel.rawValue:
+                record = try InputRecord.preciseScroll(
+                    sequence: fixture.sequence,
+                    captured: fixture.captured,
+                    wheel: -30,
+                    pan: 300,
+                    delivery: XCTUnwrap(ScrollDelivery(rawValue: item.type))
+                )
             default:
                 XCTAssertEqual(item.type, InputRecord.reset)
                 record = Data([InputRecord.reset]) + CompanionProtocol.u32(fixture.sequence) + CompanionProtocol.u32(fixture.captured)

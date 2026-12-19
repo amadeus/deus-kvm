@@ -14,6 +14,7 @@ internal sealed class DesktopRouter : IDisposable
     private readonly DesktopHost agent;
     private readonly DesktopHost clipboard;
     private DesktopMessage? screens, state, clipboardAvailability;
+    private ScrollDirections? directions;
     private long nextStream;
     private bool disposed;
     private readonly DesktopOwnershipRoute route = new();
@@ -50,11 +51,16 @@ internal sealed class DesktopRouter : IDisposable
         if (message.Kind == "connected")
         {
             agent.Send(new DesktopMessage("generation", Ownership: Ownership));
+            RefreshScrollDirections(force: true);
             foreach (var peer in peers.Values) if (peer.Enabled)
                 agent.Send(new DesktopMessage("source", Source: peer.Source, Stream: peer.Stream));
         }
         if (message.Kind == "screens") screens = message;
-        if (message.Kind == "state") state = message;
+        if (message.Kind == "state")
+        {
+            state = message;
+            RefreshScrollDirections();
+        }
         if (message.Kind == "disconnected") { screens = state = null; }
         if (message.Kind == "ownership")
         {
@@ -72,6 +78,16 @@ internal sealed class DesktopRouter : IDisposable
         foreach (var peer in peers.Values.ToArray()) if (peer.Enabled) peer.AgentEvent(message);
     }
 
+    // The agent reports state once a second. Read preferences here, off the
+    // input thread, and tell the agent only when they change or it reconnects.
+    private void RefreshScrollDirections(bool force = false)
+    {
+        var next = WindowsScrollSettings.Read(clipboard.UserSid);
+        if (!force && next == directions) return;
+        directions = next;
+        agent.Send(new DesktopMessage("scroll-directions", Directions: next));
+    }
+
     private void PublishOwner()
     {
         var source = Owner ?? 0;
@@ -86,6 +102,7 @@ internal sealed class DesktopRouter : IDisposable
     private void ClipboardEvent(DesktopMessage message)
     {
         if (disposed || message.HostGeneration != clipboard.Generation) return;
+        if (message.Kind is "connected" or "disconnected") RefreshScrollDirections();
         if (message.Kind == "disconnected")
         {
             clipboardAvailability = null;

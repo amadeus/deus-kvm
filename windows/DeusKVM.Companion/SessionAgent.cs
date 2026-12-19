@@ -32,6 +32,10 @@ internal sealed class SessionAgent : ApplicationContext
     private readonly Channel<DesktopMessage> output = Channel.CreateBounded<DesktopMessage>(256);
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 1000 };
     private readonly System.Threading.Timer watchdog;
+    private readonly System.Threading.Timer scrollIdle;
+    private readonly TouchpadScroll touchpad = new(new SyntheticTouchpad());
+    private readonly ScrollMotion scroll = new();
+    private ScrollDirections? directions;
     private readonly RawWindow window;
     private readonly CursorHider cursor = new();
     private readonly InputDesktopThread desktopOps = new();
@@ -49,6 +53,7 @@ internal sealed class SessionAgent : ApplicationContext
     private PointerDisplay[] panels = [];
     private long nextPanelCheck;
     private int pointerGain, absoluteMoves, targetMisses;
+    private double lastScrollGain;
     private int repeatSerial;
     private bool releasePending, started, seeded;
     private long pendingSince;
@@ -69,6 +74,10 @@ internal sealed class SessionAgent : ApplicationContext
     {
         this.parent = parent;
         watchdog = new System.Threading.Timer(_ => CheckDelivery(), null, 1000, 1000);
+        scrollIdle = new System.Threading.Timer(_ =>
+        {
+            lock (gate) if (touchpad.Active) OnDesktop(EndIdleScroll);
+        }, null, Timeout.Infinite, Timeout.Infinite);
         pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
         repeater = new KeyRepeater(Repeat);
         window = new RawWindow(this);
@@ -136,6 +145,8 @@ internal sealed class SessionAgent : ApplicationContext
         {
             var desktop = DesktopNative.DesktopState();
             sessionLock = SessionLock.Read(ProcessIdentity.Session);
+            // Also recover if the bounded desktop queue was full at idle timeout.
+            if (touchpad.Active && touchpad.Remaining(RuntimeCompat.TickCount64) == 0) OnDesktop(EndIdleScroll);
             blind = desktop.Blind;
             if (snapshot is not null)
             {
@@ -144,6 +155,7 @@ internal sealed class SessionAgent : ApplicationContext
                 {
                     panels = snapshot;
                     pointer = new PointerMotion(panels);
+                    scroll.Reset();
                     var layout = string.Join(", ", panels.Select(p => $"{p.Monitor.W}x{p.Monitor.H} dpi={p.Monitor.Dpi} panelMm={p.LongSideMm}"));
                     ThreadPool.QueueUserWorkItem(_ => EdgeDiagnostics.Write($"pointer displays: {layout}"));
                 }
@@ -166,8 +178,10 @@ internal sealed class SessionAgent : ApplicationContext
                 {
                     var line = $"input 10s: sources={sources.Count} owner={ownership.Owner} {arrivals.Summary} latency=[{latency.Take()}] " +
                         $"pointerGain={pointerGain} absolute={absoluteMoves} misses={targetMisses} " +
+                        $"scrollGain={lastScrollGain:F4} {touchpad.TakeSummary()} " +
                         $"edge selected={selectedMotion} other={otherMotion} held={heldMotion} clipped={clippedMotion} leave={leaveRequests} rejected={rejectedLeaves}";
                     history.Add(line); ThreadPool.QueueUserWorkItem(_ => EdgeDiagnostics.Write(line));
+                    lastScrollGain = 0;
                     arrivals.Reset(); absoluteMoves = targetMisses = 0; selectedMotion = otherMotion = heldMotion = clippedMotion = leaveRequests = rejectedLeaves = 0;
                 }
             }
@@ -188,6 +202,15 @@ internal sealed class SessionAgent : ApplicationContext
                 return;
             }
             if (!seeded) return;
+            if (message.Kind == "scroll-directions")
+            {
+                directions = message.Directions;
+                var detail = directions is { } current
+                    ? $"scroll reversal: wheel={current.WheelReversed} touchpad={current.TouchpadReversed}"
+                    : "scroll direction unavailable, using wheels";
+                ThreadPool.QueueUserWorkItem(_ => EdgeDiagnostics.Write(detail));
+                return;
+            }
             if (message.Kind == "source")
             {
                 if (sources.TryGetValue(message.Source, out var old) && old.Stream == message.Stream) return;
@@ -213,7 +236,7 @@ internal sealed class SessionAgent : ApplicationContext
             {
                 case "remove": Remove(source); break;
                 case "config":
-                    if (Owner == source && source.Config != message.Config) pointer.Reset();
+                    if (Owner == source && source.Config != message.Config) { pointer.Reset(); scroll.Reset(); }
                     source.Config = message.Config is { Edge: < 4 } ? message.Config : null;
                     break;
                 case "input-offer": StartNetwork(source, message.Report); break;
@@ -426,12 +449,13 @@ internal sealed class SessionAgent : ApplicationContext
     {
         var arrived = Stopwatch.GetTimestamp();
         if (releasePending && !ReleaseHeld()) { arrivals.Discarded++; return false; }
+        if (touchpad.Active && (record.IsKeyboard || record.IsButton || restoreModifiers != 0)) EndScroll();
         var ok = true;
         if (restoreModifiers != 0)
             ok &= ApplyKeys(keyboard.Apply(restoreModifiers, []));
         if (record.IsKeyboard) { ok &= ApplyKeys(keyboard.Apply(record.Modifiers, record.Keys ?? [])); ArmRepeat(); }
         else if (record.IsConsumer) ok &= ApplyKeys(media.Apply(record.Usage));
-        else if (record.IsScroll) ok &= DesktopNative.InjectWheel(record.Wheel, record.Pan);
+        else if (record.IsScroll) ok &= InjectScroll(record, source.Config?.ScrollPointsPerInch);
         else if (record.IsButton)
         {
             ok &= buttons.Apply(record.Button, record.Down, DesktopNative.InjectButton);
@@ -464,6 +488,8 @@ internal sealed class SessionAgent : ApplicationContext
     }
     private bool ReleaseHeld()
     {
+        EndScroll();
+        scroll.Reset();
         owedReleases.AddRange(keyboard.ReleaseAll()); owedReleases.AddRange(media.ReleaseAll());
         ArmRepeat();
         var retry = owedReleases.ToArray(); owedReleases.Clear();
@@ -472,6 +498,46 @@ internal sealed class SessionAgent : ApplicationContext
         releasePending = !ok;
         return ok;
     }
+    private bool CanUseTouchpad => sessionLock == SessionLockState.Unlocked &&
+        string.Equals(InputDesktop.Current, "Default", StringComparison.OrdinalIgnoreCase);
+
+    private bool InjectScroll(InputEvent record, double? density)
+    {
+        var display = record.IsPointScroll && density.HasValue && DesktopNative.GetCursorPos(out var point)
+            ? pointer.At(point.X, point.Y) : null;
+        scroll.Update(record, display, density);
+        if (record.IsPointScroll) lastScrollGain = scroll.Gain;
+        if (record.Type == InputRecord.TouchpadScroll && directions is { } current && CanUseTouchpad && !keyboard.AnyHeld &&
+            DesktopNative.GetAsyncKeyState(0x11) >= 0 && DesktopNative.GetAsyncKeyState(0x10) >= 0)
+        {
+            var active = touchpad.Active;
+            var (wheel, pan) = scroll.ForTouchpad(record, current);
+            if (touchpad.TryMove(wheel, pan, record.Captured, RuntimeCompat.TickCount64))
+            {
+                if (!active) scrollIdle.Change(TouchpadScroll.IdleMs, Timeout.Infinite);
+                return true;
+            }
+        }
+        EndScroll();
+        var fallback = scroll.ForWheel(record);
+        return DesktopNative.InjectWheel(fallback.Wheel, fallback.Pan);
+    }
+
+    private void EndIdleScroll()
+    {
+        if (!touchpad.Active) return;
+        var delay = touchpad.Remaining(RuntimeCompat.TickCount64);
+        if (delay > 0) scrollIdle.Change(delay, Timeout.Infinite);
+        else touchpad.End(InputDesktop.Attach() && CanUseTouchpad);
+    }
+
+    private void EndScroll()
+    {
+        if (!touchpad.Active) return;
+        scrollIdle.Change(Timeout.Infinite, Timeout.Infinite);
+        touchpad.End(CanUseTouchpad);
+    }
+
     private void ArmRepeat()
     {
         if (keyboard.RepeatSerial == repeatSerial) return;
@@ -579,7 +645,12 @@ internal sealed class SessionAgent : ApplicationContext
         {
             Application.Idle -= Start; watchdog.Dispose();
             if (sessionNotifications) WTSUnRegisterSessionNotification(window.Handle);
-            lock (gate) foreach (var source in sources.Values) StopNetwork(source);
+            lock (gate)
+            {
+                foreach (var source in sources.Values) StopNetwork(source);
+                touchpad.End(false);
+                scrollIdle.Dispose();
+            }
             OnDesktop(() => { lock (gate) if (InputDesktop.Attach()) ReleaseHeld(); });
             desktopOps.Dispose(); repeater.Dispose(); cursor.Dispose();
             shutdown.Cancel(); timer.Dispose(); pipe.Dispose(); window.DestroyHandle(); shutdown.Dispose();

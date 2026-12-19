@@ -55,6 +55,7 @@ public sealed class PointerMotionTests
         Assert.Equal(0, PointerDisplay.PanelSize(null));
         Assert.Equal(0, PointerDisplay.PanelSize([1, 2]));
         Assert.Equal(1500, new PointerDisplay(Main, 0).Gain(Mac));
+        Assert.Equal(1000, new PointerDisplay(Main with { Dpi = 0 }, 0).Gain(Mac));
     }
 
     [Theory]

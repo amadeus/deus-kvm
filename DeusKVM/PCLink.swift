@@ -124,13 +124,13 @@ final class InputPipeline: @unchecked Sendable {
     }
 
     /// The coordinator approved the crossing and queued ENTER: forward this session, oldest first.
-    func startInput(generation: Int, capture: UInt64, network: InputNetworkServer, preciseScroll: Bool) {
+    func startInput(generation: Int, capture: UInt64, network: InputNetworkServer, scrollSupport: ScrollSupport) {
         queue.async { [self] in
             controller.start(InputSink(
                 send: { [weak network] in network?.send($0) },
                 pointerReady: { [weak network] in network?.isUp ?? false },
                 keysReady: { [weak network] in network?.keysUp ?? false },
-                preciseScroll: preciseScroll
+                scrollSupport: scrollSupport
             ))
             network.resetSession(capture: capture)
             for (event, captured) in gate.start(generation) {

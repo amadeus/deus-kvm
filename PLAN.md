@@ -1,5 +1,157 @@
 # DeusKVM: implementation plan
 
+### Windows touchpad scrolling — 2026-12-19
+
+#### Display scaling
+
+At 1×, the new build aims to move content the same physical distance on
+both displays. The speed slider remains a separate multiplier. The Mac
+sends the selected screen’s logical points per inch in `scrollPointsPerInch`,
+independently of the pointer setting. Windows looks up the display under the
+cursor, using its active resolution, physical panel dimensions and effective
+DPI. It refreshes the layout on display changes and checks for panel swaps.
+
+```text
+Windows logical units per inch = panel pixels per inch × 96 / effective DPI
+scroll multiplier = Windows logical units per inch / Mac points per inch
+```
+
+This targets [Windows logical units](https://learn.microsoft.com/en-us/windows/win32/learnwin32/dpi-and-device-independent-pixels).
+[Chromium converts touchpad offsets to logical units](https://chromium.googlesource.com/chromium/src/+/main/content/browser/renderer_host/direct_manipulation_event_handler_win.cc#231).
+The conversion estimates physical travel. Apps can vary with zoom, wheel
+preferences and gesture handling. The earlier empirical speed curve and
+gesture recognition threshold are unchanged.
+
+With `displayScroll: 1`, matched swipes and momentum use record 9 for native
+gestures or record 10 for point-based wheels. Apply the display multiplier
+before the touchpad speed curve. Only wheel delivery rounds to integer units
+and carries fractions. A rejected pan uses the same multiplier once, with
+the original wheel signs. Missing display data keeps the previous speed.
+Discrete wheels, unphased devices, modifier shortcuts and the line-mode
+opt-out retain their previous behavior. Older peers keep their existing
+record types and speed.
+
+- [x] Pass 184 Mac tests, SwiftFormat and SwiftLint. Pass 336 portable
+      companion tests and build the .NET Framework app and tests. Run 88
+      targeted .NET Framework tests on Maingear, including the two tests
+      skipped on macOS. Cover DPI, resolution, rotation, monitor crossings,
+      fallback direction, fractional motion and old peers.
+- [x] Verify both downloads, the notarized and stapled arm64 app, Gatekeeper
+      and the Windows installer against the built launcher. Run the matching
+      Windows core library without injecting input. Mac Studio reported 108.5
+      points per inch. Maingear reported 3840×2160, 700 mm and 120 effective
+      DPI, giving 111.47 logical units per inch and a 1.02737× correction.
+      These are measurements for this setup. The app computes them at runtime.
+- [x] Install the adaptive builds on Mac Studio and Maingear. The installed
+      arm64 Mac executable and all 14 Windows files matched the downloads.
+      Both connections recovered. The first three active intervals recorded
+      899 native updates with a 1.0274× display correction, zero wheel
+      fallbacks and zero injection errors. The speed slider stayed at the
+      user's preferred setting, displayed as 1.3×.
+- [ ] Compare a slow start and a flick at 1× and the preferred speed, then
+      repeat after a real resolution or Windows scale change. Only the
+      calculations have been checked across multiple display settings.
+
+#### Direction correction
+
+The user reported reversed vertical scrolling only with native gestures
+enabled. On Maingear, Windows reverses mouse wheels
+(`ReverseMouseWheelDirection=1`) and uses default two-finger direction
+(`PrecisionTouchPad\ScrollDirection=0`). A local Chrome test measured
+signed changes in page position using identical input on both paths.
+
+| Input | Wheel | Native before | Native with correction |
+| --- | ---: | ---: | ---: |
+| Positive wheel | +120 px | −110 px | +116 px |
+| Positive pan | −120 px | +116 px | −116 px |
+
+The service reads the signed-in user's two settings on connection and
+each desktop heartbeat. Only the native path reverses both axes when the
+Windows preferences differ. The wheel fallback uses the original record.
+An unavailable user profile selects the wheel path. This preserves the
+Mac's independent inversion switches without changing Windows preferences.
+
+- [x] Verify both axes, all four setting combinations, reversals, fallback
+      and loss of user settings. 322 tests passed on .NET 10 with two
+      Windows-only skips. The .NET Framework app and tests compiled.
+- [x] All 14 installed files matched the Windows download. The Mac archive
+      stayed unchanged and both connections recovered. The updated agent
+      reported wheel reversal on and touchpad reversal off. The first two
+      intervals recorded 927 native updates, no wheel fallbacks and no
+      injection errors.
+- [x] The user reported that the corrected version felt much better.
+- [ ] Check direction after changing a Windows scroll preference.
+
+#### Initial response and distance
+
+**Configuration → Input settings → Use Windows touchpad gestures** defaults
+on when **Match Mac trackpad scrolling** is enabled. Switch just the gesture
+option off to compare the same point distances over the wheel path. Keep
+the speed and both axis preferences unchanged for an A/B comparison.
+
+The Mac sends record 9 only to peers advertising both `preciseScroll: 1` and
+`touchpadScroll: 1`. Its two signed deltas have the same units as record 8.
+Only phased continuous swipes and Mac momentum use it. Wheel shortcuts,
+unphased wheels and earlier peers retain their original records. On an
+unlocked default desktop, the companion moves two contacts together on a
+[gesture-only synthetic touchpad](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ne-winuser-synthetic_device_creation_options).
+Secure desktops, unavailable APIs and rejected frames use the wheel path.
+Contacts end after 90 ms of inactivity or on interruption or capture cleanup.
+The Mac supplies the coast. The companion requests an inertia stop on release.
+
+Maingear Chrome test results at 125% Windows scaling
+
+- In the manual comparison, first visible movement after the first browser
+  wheel event took about 42 ms for normal wheel handling and 2 ms for direct
+  page scrolling. The user preferred the latter. Three initial synthetic
+  touchpad pans took 2–9 ms **after reaching the browser**.
+- In a second test timed from the first injected frame, the 6, 12 and
+  30 point steps began moving in 19–26 ms. They traveled 119, 233 and
+  602 CSS pixels for requested totals of 120, 240 and 600. The horizontal
+  test moved 233 pixels to the right for a request of 240.
+- One point per frame took 104 ms to start and a three-frame nudge produced
+  no browser event. The trial now clears the estimated 3 mm recognition
+  distance on the first frame. The speed curve and threshold are empirical.
+  Other apps can interpret touchpad frames differently.
+
+- [x] Verify the shared wire fixture, routing, fallback, source timing,
+      reversals, the initial threshold, idle release and long coasts.
+      All 183 Mac tests passed. 317 companion tests passed on .NET 10, with
+      two Windows-only skips. The .NET Framework app and tests compiled.
+- [x] Verify the paired archives, the extracted notarized arm64 Mac app,
+      all 14 installed Windows files and both live connections. The Mac
+      Studio and Maingear are running the trial. The first four 10-second
+      intervals with gestures recorded 2,450 native updates, zero wheel
+      fallbacks and zero reported injection errors at about 1.3× speed.
+- [x] The user reported the installed trial feels closer to the Mac.
+- [ ] Check very short nudges with the adjusted start, flick cancellation,
+      reversals, horizontal scrolling, other apps and the manual wheel opt-out.
+- [x] The user approved committing and publishing the paired builds.
+
+### Trackpad scroll distance trial — 2026-12-19
+
+The Mac Studio probe recorded 39 gestures and 36 momentum starts. At 1× the
+previous conversion would send about 9.17 notches per 100 AppKit points
+during contact and 8.68 while coasting. Maingear requests three lines per
+notch. These are input estimates. The destination app controls rendered travel.
+
+**Configuration → Input settings → Match Mac trackpad scrolling** defaults
+on. Use AppKit point distances for continuous events, with fractional carry
+and the existing precise wheel record. At 1× the test baseline is one notch
+per 100 points, based on the [Chromium Windows wheel conversion](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/ui/events/blink/web_input_event_builders_win.cc#331).
+This initial version did not account for app zoom, wheel preferences or display density.
+Switch off to compare the previous fractional-line conversion. The saved speed
+and inversion preferences, discrete wheels and older companions keep working.
+
+- [x] Test point-only events on a background thread, both axes, a decaying
+      swipe, sub-unit accumulation, opt-out and legacy fallback.
+- [x] All 181 Mac tests and lint passed. Verified the extracted notarized
+      arm64 app, installed that build on Mac Studio, and checked both
+      connections to the unchanged Maingear companion.
+- [ ] Compare finger-down distance and momentum decay at 1× on hardware,
+      including horizontal motion, flick cancellation and different Windows apps.
+- [x] The user preferred the more immediate response of native touchpad gestures.
+
 ### Adaptive pointer travel — 2026-12-19
 
 With **Match Mac pointer movement** enabled, CONFIG includes the selected

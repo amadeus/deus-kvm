@@ -21,12 +21,17 @@ public sealed record MonitorInfo(string Id, int X, int Y, int W, int H, int Dpi,
         edge < 2 ? (y - Y) / (double)(H - 1) : (x - X) / (double)(W - 1), 0, 1));
 }
 
-public sealed record EdgeConfiguration(byte Edge, string Monitor, double? MacPointsPerInch = null);
+public sealed record EdgeConfiguration(byte Edge, string Monitor, double? MacPointsPerInch = null,
+    double? ScrollPointsPerInch = null);
+
+public sealed record ScrollDirections(bool WheelReversed, bool TouchpadReversed);
+
 public sealed record DesktopMessage(string Kind, EdgeConfiguration? Config = null, byte SwitchId = 0,
     byte Edge = 0, ushort Fraction = 0, MonitorInfo[]? Monitors = null,
     byte Blind = 4, byte Desktop = 2, bool MousePresent = false, bool Ok = false, int X = 0, int Y = 0, string? Detail = null, uint Epoch = 0, uint Revision = 0, byte[]? Clipboard = null, bool Center = false,
     string? Report = null, string? Network = null, byte[]? Input = null,
-    long Source = 0, long Stream = 0, long Ownership = 0, ulong Capture = 0, long HostGeneration = 0);
+    long Source = 0, long Stream = 0, long Ownership = 0, ulong Capture = 0, long HostGeneration = 0,
+    ScrollDirections? Directions = null);
 
 // Only fresh outward counts from the selected Mac mouse can trigger a return.
 public static class EdgeDetector

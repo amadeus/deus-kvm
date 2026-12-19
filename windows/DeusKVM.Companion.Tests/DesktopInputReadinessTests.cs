@@ -37,6 +37,8 @@ public sealed class DesktopInputReadinessTests
     [InlineData(InputRecord.Button, 0)]
     [InlineData(InputRecord.Consumer, 0)]
     [InlineData(InputRecord.Scroll, 0)]
+    [InlineData(InputRecord.TouchpadScroll, 0)]
+    [InlineData(InputRecord.PointScroll, 0)]
     [InlineData(InputRecord.Motion, 1)]
     public void MotionCannotOvertakeClipboardDependentInput(byte type, byte modifiers)
     {

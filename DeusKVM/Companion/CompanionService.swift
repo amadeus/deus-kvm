@@ -41,7 +41,7 @@ final class CompanionService: ObservableObject {
         var supportsReport = false
         var inputNetwork = 0
         var mouseButtons = 3
-        var preciseScroll = false
+        var scrollSupport = ScrollSupport.steps
     }
 
     func setAvailability(enabled: Bool, allowed: Set<UUID>) {
@@ -185,7 +185,7 @@ final class CompanionService: ObservableObject {
         clients[id]?.supportsReport = hello.report == 1
         clients[id]?.inputNetwork = hello.inputNetwork ?? 0
         clients[id]?.mouseButtons = hello.mouseButtons ?? 3
-        clients[id]?.preciseScroll = hello.preciseScroll == 1
+        clients[id]?.scrollSupport = hello.scrollSupport
         selection.disconnect(id)
         if let name = hello.computerName { onComputerName?(id, name) }
         ready.insert(id)
@@ -224,8 +224,8 @@ final class CompanionService: ObservableObject {
         ready.contains(id) ? clients[id]?.inputNetwork ?? 0 : 0
     }
 
-    func supportsPreciseScroll(_ id: UUID) -> Bool {
-        ready.contains(id) && clients[id]?.preciseScroll == true
+    func scrollSupport(_ id: UUID) -> ScrollSupport {
+        ready.contains(id) ? clients[id]?.scrollSupport ?? .steps : .steps
     }
 
     func mouseButtonCount(_ id: UUID) -> Int {

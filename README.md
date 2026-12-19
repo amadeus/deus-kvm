@@ -88,8 +88,15 @@ something still needs setting up.
   the cursor to match physical travel as resolutions change. Turn it off for
   games or 3D apps that need relative movement. It leaves the PC mouse settings
   alone. Update both apps to use this feature.
-- **Configuration → Input settings** sets the **Scroll speed** on Windows and
-  inverts vertical and horizontal scrolling independently.
+- **Configuration → Input settings → Match Mac trackpad scrolling** is on by
+  default. With both apps updated, swipes and momentum adjust to the two
+  displays and Windows scaling. **Scroll speed** adjusts that distance, and
+  you can invert each axis independently. Turn matching off to restore the
+  previous line-based scrolling.
+- **Use Windows touchpad gestures** sends two-finger scrolling to supported
+  Windows apps. If an app works better with a mouse wheel, turn off just this
+  switch to keep the display adjustment. DeusKVM automatically uses wheel
+  events when Windows touchpad input is unavailable.
 - **Disable DeusKVM** in **Configuration** or the menu bar restores local input and
   stops input capture and clipboard exchange; the PC sees the Mac as paused. Enabling reuses
   saved devices. The menu bar icon shows the connection state (searching,

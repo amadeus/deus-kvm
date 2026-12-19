@@ -149,6 +149,8 @@ public sealed class InputOwnershipTests
     [InlineData(InputRecord.Button)]
     [InlineData(InputRecord.Consumer)]
     [InlineData(InputRecord.Scroll)]
+    [InlineData(InputRecord.TouchpadScroll)]
+    [InlineData(InputRecord.PointScroll)]
     [InlineData(InputRecord.Keyboard)]
     public void FirstActualInputAcquiresBeforeItIsForwarded(byte kind)
     {

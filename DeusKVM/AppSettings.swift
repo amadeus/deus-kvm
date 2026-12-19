@@ -11,6 +11,8 @@ enum AppSettings {
     static let hasSeenWelcomeKey = "DeusKVM.hasSeenWelcome"
 
     static let matchPointerKey = "DeusKVM.matchPointer"
+    static let matchScrollKey = "DeusKVM.matchScroll"
+    static let touchpadScrollKey = "DeusKVM.touchpadScroll"
     static let invertVerticalScrollKey = "DeusKVM.invertVerticalScroll"
     static let invertHorizontalScrollKey = "DeusKVM.invertHorizontalScroll"
     /// Multiplier on wheel/pan steps while controlling Windows (ScrollAccumulator range).

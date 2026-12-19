@@ -1,6 +1,21 @@
 import XCTest
 
 final class ScrollAccumulatorTests: XCTestCase {
+    func testSlowPointTailPreservesDistanceAndResets() {
+        var accumulator = ScrollAccumulator()
+        var total = 0
+        for _ in 0 ..< 100 {
+            let delta = accumulator.points(wheel: -1, pan: 0, by: 0.25)
+            XCTAssertEqual(delta.pan, 0)
+            total += Int(delta.wheel)
+        }
+        XCTAssertEqual(total, -30)
+        XCTAssertEqual(accumulator.points(wheel: 1, pan: 1, by: 0.25).pan, 0)
+        accumulator.reset()
+        XCTAssertEqual(accumulator.points(wheel: 1, pan: 1, by: 0.25).pan, 0)
+        XCTAssertEqual(accumulator.points(wheel: 1, pan: 1, by: 0.25).pan, 1)
+    }
+
     func testPreciseSubUnitCarryIsIndependentAndResets() {
         var accumulator = ScrollAccumulator()
         let tiny = 0.4 / 120

@@ -84,19 +84,22 @@ final class DirectInputController {
         }
     }
 
-    private func sendScroll(wheel: Int8, pan: Int8, precise: (wheel: Double, pan: Double)?) {
-        guard sink?.keysReady() == true else { return }
+    private func sendScroll(wheel: Int8, pan: Int8, precise: DirectInputEvent.ContinuousScroll?) {
+        guard let sink, sink.keysReady() else { return }
         // Read on each scroll so settings changes apply during capture too.
         let speed = defaults.object(forKey: AppSettings.scrollSpeedKey) as? Double ?? ScrollAccumulator.defaultSpeed
         let invertWheel = defaults.bool(forKey: AppSettings.invertVerticalScrollKey)
         let invertPan = defaults.bool(forKey: AppSettings.invertHorizontalScrollKey)
-        if let precise, sink?.preciseScroll == true {
-            let scaled = scroll.precise(wheel: precise.wheel, pan: precise.pan, by: speed)
+        let match = defaults.object(forKey: AppSettings.matchScrollKey) as? Bool ?? true
+        if let precise, sink.scrollSupport != .steps, let delta = match ? precise.points : precise.lines {
+            let scaled = match
+                ? scroll.points(wheel: delta.wheel, pan: delta.pan, by: speed)
+                : scroll.precise(wheel: delta.wheel, pan: delta.pan, by: speed)
             guard scaled.wheel != 0 || scaled.pan != 0 else { return }
-            forward(.preciseScroll(
-                wheel: invertWheel ? -scaled.wheel : scaled.wheel,
-                pan: invertPan ? -scaled.pan : scaled.pan
-            ))
+            let vertical = invertWheel ? -scaled.wheel : scaled.wheel
+            let horizontal = invertPan ? -scaled.pan : scaled.pan
+            let delivery = match && precise.isGesture ? gestureDelivery(sink.scrollSupport) : .wheel
+            forward(.preciseScroll(wheel: vertical, pan: horizontal, delivery: delivery))
             return
         }
         let scaled = scroll.scale(wheel: wheel, pan: pan, by: speed)
@@ -105,6 +108,13 @@ final class DirectInputController {
         let horizontal = invertPan ? -scaled.pan : scaled.pan
         guard vertical != 0 || horizontal != 0 else { return }
         forward(.scroll(wheel: vertical, pan: horizontal))
+    }
+
+    private func gestureDelivery(_ support: ScrollSupport) -> ScrollDelivery {
+        // Wheel shortcuts and drags keep their original units even on an adaptive peer.
+        guard modifiers.isEmpty, sentButtons.isEmpty, support == .touchpad || support == .adaptive else { return .wheel }
+        if defaults.object(forKey: AppSettings.touchpadScrollKey) as? Bool ?? true { return .touchpad }
+        return support == .adaptive ? .pointWheel : .wheel
     }
 
     /// A release follows its press even if the stream has since stalled (the stream drops it

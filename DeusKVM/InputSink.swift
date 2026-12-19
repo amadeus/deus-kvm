@@ -1,5 +1,9 @@
 import Foundation
 
+enum ScrollSupport: Sendable {
+    case steps, precise, touchpad, adaptive
+}
+
 /// Where captured input goes while controlling the PC: the local-network input stream.
 struct InputSink {
     let send: (NetworkInputEvent) -> Void
@@ -7,5 +11,5 @@ struct InputSink {
     let pointerReady: () -> Bool
     /// As `pointerReady`, and the companion also takes keys, media keys and scroll.
     let keysReady: () -> Bool
-    var preciseScroll = false
+    var scrollSupport = ScrollSupport.steps
 }

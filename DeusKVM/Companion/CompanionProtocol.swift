@@ -68,6 +68,14 @@ struct CompanionHello: Codable {
     var clipboardSnapshot: Int?
     var mouseButtons: Int?
     var preciseScroll: Int?
+    var touchpadScroll: Int?
+    var displayScroll: Int?
+
+    var scrollSupport: ScrollSupport {
+        guard preciseScroll == 1 else { return .steps }
+        guard touchpadScroll == 1 else { return .precise }
+        return displayScroll == 1 ? .adaptive : .touchpad
+    }
 }
 
 struct PCMonitor: Codable, Identifiable, Equatable {
@@ -84,8 +92,10 @@ struct PCScreenInfo: Codable { let monitors: [PCMonitor] }
 struct PCConfiguration: Codable, Equatable {
     let edge: UInt8
     let monitor: String
-    // Absent for relative input. Older companions ignore this field.
+    /// Absent for relative input. Older companions ignore this field.
     var macPointsPerInch: Double?
+    // Swipes still need the display density when relative pointer input is selected.
+    var scrollPointsPerInch: Double?
     var span: [Double] = [0, 1]
     // send zero for compatibility with companions that still read the old threshold
     var pushCounts = 0
@@ -93,6 +103,13 @@ struct PCConfiguration: Codable, Equatable {
     var doubleTapMs = 0
     var cornerPx = 0
     var heartbeatS = 3
+
+    init(edge: UInt8, monitor: String, density: Double?, matchPointer: Bool) {
+        self.edge = edge
+        self.monitor = monitor
+        macPointsPerInch = matchPointer ? density : nil
+        scrollPointsPerInch = density
+    }
 }
 
 enum CompanionEntry {
