@@ -148,8 +148,8 @@ public sealed class KeyboardInputTests
         Assert.Equal(0xE9, media.Usage);
         Assert.True(InputRecord.TryParse([6, 7, 0, 0, 0, 9, 0, 0, 0, 0xFD, 0x01], out var scroll));
         Assert.True(scroll.IsScroll);
-        Assert.Equal(-3, scroll.Wheel);
-        Assert.Equal(1, scroll.Pan);
+        Assert.Equal(-360, scroll.Wheel);
+        Assert.Equal(120, scroll.Pan);
         Assert.False(InputRecord.TryParse([6, 7, 0, 0, 0, 9, 0, 0, 0, 1], out _));
     }
 }

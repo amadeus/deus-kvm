@@ -10,7 +10,7 @@ struct DirectInputEvent: Sendable {
         /// Pointer deltas as macOS reported them (the stream carries them unclamped).
         case motion(Int32, Int32)
         case button(MouseButtons, Bool)
-        case scroll(wheel: Int8, pan: Int8)
+        case scroll(wheel: Int8, pan: Int8, precise: (wheel: Double, pan: Double)? = nil)
     }
 
     let kind: Kind
@@ -70,16 +70,29 @@ struct DirectInputEvent: Sendable {
             guard let button = Self.mouseButton(for: type, event: event) else { return nil }
             kind = .button(button.0, button.1)
         case .scrollWheel:
-            let wheel = Self.clampInt8(event.getIntegerValueField(.scrollWheelEventDeltaAxis1))
-            // Quartz's horizontal direction is opposite HID AC Pan / Windows.
-            // Clamp before negating so extreme source values cannot overflow.
-            let pan = -Self.clampInt8(event.getIntegerValueField(.scrollWheelEventDeltaAxis2))
-            guard wheel != 0 || pan != 0 else { return nil }
-            kind = .scroll(wheel: wheel, pan: pan)
+            guard let scroll = Self.scrollKind(event) else { return nil }
+            kind = scroll
         default:
             guard let media = MediaKeyEvent(type: type, event: event) else { return nil }
             kind = .consumer(media.key, down: media.isDown)
         }
+    }
+
+    private static func scrollKind(_ event: CGEvent) -> Kind? {
+        let wheel = clampInt8(event.getIntegerValueField(.scrollWheelEventDeltaAxis1))
+        // Quartz's horizontal direction is opposite HID AC Pan / Windows.
+        // Clamp before negating so extreme source values cannot overflow.
+        let pan = -clampInt8(event.getIntegerValueField(.scrollWheelEventDeltaAxis2))
+        // Quartz rounds continuous deltas to whole lines even during the momentum tail.
+        // Keep the fractional lines alongside the original steps for older companions.
+        var precise: (wheel: Double, pan: Double)?
+        if event.getIntegerValueField(.scrollWheelEventIsContinuous) != 0 {
+            let y = event.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1)
+            let x = event.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2)
+            if y != 0 || x != 0 { precise = (y, -x) }
+        }
+        guard wheel != 0 || pan != 0 || precise != nil else { return nil }
+        return .scroll(wheel: wheel, pan: pan, precise: precise)
     }
 
     private static func clampInt8(_ value: Int64) -> Int8 {

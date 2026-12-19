@@ -14,9 +14,29 @@ struct ScrollAccumulator {
     private var verticalRemainder = 0.0
     private var horizontalRemainder = 0.0
 
+    // Keep sub-unit carry separate from discrete wheels, which can interleave with momentum.
+    private var wheelUnits = 0.0
+    private var panUnits = 0.0
+
     mutating func reset() {
+        wheelUnits = 0
+        panUnits = 0
         verticalRemainder = 0
         horizontalRemainder = 0
+    }
+
+    /// A Windows wheel notch is 120 units. Round only after applying speed and carry
+    /// the error forward so even a stream of sub-unit deltas preserves its distance.
+    mutating func precise(wheel: Double, pan: Double, by speed: Double) -> (wheel: Int16, pan: Int16) {
+        let units = 120 * min(max(speed, Self.minimum), Self.maximum)
+        func delta(_ lines: Double, _ remainder: inout Double) -> Int16 {
+            guard lines != 0 else { return 0 }
+            let scaled = lines * units + remainder
+            let rounded = scaled.rounded()
+            remainder = scaled - rounded
+            return Int16(max(-32767, min(32767, rounded)))
+        }
+        return (delta(wheel, &wheelUnits), delta(pan, &panUnits))
     }
 
     /// The scaled whole steps to send; fractions carry to the next call.

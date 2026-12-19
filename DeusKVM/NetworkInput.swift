@@ -9,6 +9,8 @@ enum NetworkInputEvent: Sendable, Equatable {
     case consumer(ConsumerKey)
     /// Already scaled and inverted; HID orientation (wheel up and pan right are positive).
     case scroll(wheel: Int8, pan: Int8)
+    /// Signed Windows wheel units (120 per notch), negotiated via HELLO.
+    case preciseScroll(wheel: Int16, pan: Int16)
     /// Synthetic capture cleanup; never acquires Windows control.
     case reset
 }
@@ -72,6 +74,7 @@ enum InputRecord {
     /// Keys a keyboard record can carry; the network has no six-key rollover limit.
     static let maxKeys = 32
     static let reset: UInt8 = 7
+    static let preciseScroll: UInt8 = 8
     static let ackLength = 28
     static let ackBlockedFlag: UInt32 = 1
     static let ackLeaveFlag: UInt32 = 2
@@ -110,6 +113,10 @@ enum InputRecord {
 
     static func scroll(sequence: UInt32, captured: UInt32, wheel: Int8, pan: Int8) -> Data {
         Data([scroll]) + u32(sequence) + u32(captured) + Data([UInt8(bitPattern: wheel), UInt8(bitPattern: pan)])
+    }
+
+    static func preciseScroll(sequence: UInt32, captured: UInt32, wheel: Int16, pan: Int16) -> Data {
+        Data([preciseScroll]) + u32(sequence) + u32(captured) + i16(Int32(wheel)) + i16(Int32(pan))
     }
 
     static func scoped(_ record: Data, capture: UInt64) -> Data {
@@ -251,6 +258,9 @@ struct InputStreamState: Sendable, Equatable {
         case let .scroll(wheel, pan):
             scrolls += 1
             build = { InputRecord.scroll(sequence: $0, captured: $1, wheel: wheel, pan: pan) }
+        case let .preciseScroll(wheel, pan):
+            scrolls += 1
+            build = { InputRecord.preciseScroll(sequence: $0, captured: $1, wheel: wheel, pan: pan) }
         case .reset:
             build = { Data([InputRecord.reset]) + CompanionProtocol.u32($0) + CompanionProtocol.u32($1) }
         case let .motion(dx, dy):

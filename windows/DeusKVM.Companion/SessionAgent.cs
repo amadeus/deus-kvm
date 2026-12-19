@@ -406,7 +406,7 @@ internal sealed class SessionAgent : ApplicationContext
             ok &= ApplyKeys(keyboard.Apply(restoreModifiers, []));
         if (record.IsKeyboard) { ok &= ApplyKeys(keyboard.Apply(record.Modifiers, record.Keys ?? [])); ArmRepeat(); }
         else if (record.IsConsumer) ok &= ApplyKeys(media.Apply(record.Usage));
-        else if (record.IsScroll) ok &= DesktopNative.InjectWheel(record.Wheel * 120, record.Pan * 120);
+        else if (record.IsScroll) ok &= DesktopNative.InjectWheel(record.Wheel, record.Pan);
         else if (record.IsButton)
         {
             ok &= buttons.Apply(record.Button, record.Down, DesktopNative.InjectButton);

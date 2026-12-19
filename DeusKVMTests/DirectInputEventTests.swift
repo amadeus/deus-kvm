@@ -83,7 +83,7 @@ final class DirectInputEventTests: XCTestCase {
         line: UInt = #line
     ) throws {
         let event = try XCTUnwrap(scrollEvent(vertical: vertical, horizontal: horizontal), file: file, line: line)
-        guard case let .scroll(actualWheel, actualPan) = event.kind else {
+        guard case let .scroll(actualWheel, actualPan, nil) = event.kind else {
             return XCTFail("Expected a scroll event", file: file, line: line)
         }
         XCTAssertEqual(actualWheel, wheel, file: file, line: line)

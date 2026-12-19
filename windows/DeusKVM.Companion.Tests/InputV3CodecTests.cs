@@ -29,7 +29,12 @@ public sealed class InputV3CodecTests
                 case InputRecord.Button: Assert.Equal(2, record.Button); Assert.True(record.Down); break;
                 case InputRecord.Keyboard: Assert.Equal(0x82, record.Modifiers); Assert.Equal(new byte[] { 4, 0x4C }, record.Keys); break;
                 case InputRecord.Consumer: Assert.Equal(0xE9, record.Usage); break;
-                case InputRecord.Scroll: Assert.Equal(-3, record.Wheel); Assert.Equal(1, record.Pan); break;
+                case InputRecord.Scroll: Assert.Equal(-360, record.Wheel); Assert.Equal(120, record.Pan); break;
+                case InputRecord.PreciseScroll:
+                    Assert.True(record.IsScroll);
+                    Assert.Equal(-30, record.Wheel);
+                    Assert.Equal(300, record.Pan);
+                    break;
             }
         }
     }

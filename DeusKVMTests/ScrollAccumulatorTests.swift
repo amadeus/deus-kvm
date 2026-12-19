@@ -1,6 +1,18 @@
 import XCTest
 
 final class ScrollAccumulatorTests: XCTestCase {
+    func testPreciseSubUnitCarryIsIndependentAndResets() {
+        var accumulator = ScrollAccumulator()
+        let tiny = 0.4 / 120
+        XCTAssertEqual(accumulator.precise(wheel: tiny, pan: -tiny, by: 1).wheel, 0)
+        XCTAssertEqual(accumulator.scale(wheel: 1, pan: 0, by: 0.75).wheel, 0)
+        let next = accumulator.precise(wheel: tiny, pan: -tiny, by: 1)
+        XCTAssertEqual(next.wheel, 1)
+        XCTAssertEqual(next.pan, -1)
+        accumulator.reset()
+        XCTAssertEqual(accumulator.precise(wheel: -tiny, pan: 0, by: 1).wheel, 0)
+    }
+
     func testSpeedOnePassesStepsThrough() {
         var accumulator = ScrollAccumulator()
         XCTAssertEqual(accumulator.scale(wheel: 3, pan: -2, by: 1).wheel, 3)

@@ -130,9 +130,9 @@ final class EdgeSwitchCoordinator: ObservableObject {
         link.companion.onEntryAck = { [weak self] target, capture, ok in
             guard let self, isRemote, target == captureTarget, capture == captureToken,
                   let generation = pendingEntry.consume(capture: capture), tap.isCurrent(generation) else { return }
-            if ok {
-                link.input.startInput(generation: generation, capture: capture, network: networkPointer.server)
-            } else { returnLocal(reason: "Windows entry was not ready") }
+            guard ok else { return returnLocal(reason: "Windows entry was not ready") }
+            let precise = link.companion.supportsPreciseScroll(target)
+            link.input.startInput(generation: generation, capture: capture, network: networkPointer.server, preciseScroll: precise)
         }
         link.companion.onReady = { [weak self] _ in self?._configureCompanion(); self?._refresh() }
         link.companion.onActivity = { [weak self] id in

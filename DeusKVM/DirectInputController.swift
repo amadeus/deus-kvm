@@ -79,16 +79,32 @@ final class DirectInputController {
             if sink?.pointerReady() == true { forward(.motion(dx, dy)) }
         case let .button(button, isDown):
             self.button(button, isDown)
-        case let .scroll(wheel, pan):
-            // Read on each scroll so settings changes apply during capture too.
-            let speed = defaults.object(forKey: AppSettings.scrollSpeedKey) as? Double ?? ScrollAccumulator.defaultSpeed
-            let scaled = scroll.scale(wheel: wheel, pan: pan, by: speed)
-            // Source deltas are clamped to -127...127, so negation is safe.
-            let vertical = defaults.bool(forKey: AppSettings.invertVerticalScrollKey) ? -scaled.wheel : scaled.wheel
-            let horizontal = defaults.bool(forKey: AppSettings.invertHorizontalScrollKey) ? -scaled.pan : scaled.pan
-            guard vertical != 0 || horizontal != 0, sink?.keysReady() == true else { return }
-            forward(.scroll(wheel: vertical, pan: horizontal))
+        case let .scroll(wheel, pan, precise):
+            sendScroll(wheel: wheel, pan: pan, precise: precise)
         }
+    }
+
+    private func sendScroll(wheel: Int8, pan: Int8, precise: (wheel: Double, pan: Double)?) {
+        guard sink?.keysReady() == true else { return }
+        // Read on each scroll so settings changes apply during capture too.
+        let speed = defaults.object(forKey: AppSettings.scrollSpeedKey) as? Double ?? ScrollAccumulator.defaultSpeed
+        let invertWheel = defaults.bool(forKey: AppSettings.invertVerticalScrollKey)
+        let invertPan = defaults.bool(forKey: AppSettings.invertHorizontalScrollKey)
+        if let precise, sink?.preciseScroll == true {
+            let scaled = scroll.precise(wheel: precise.wheel, pan: precise.pan, by: speed)
+            guard scaled.wheel != 0 || scaled.pan != 0 else { return }
+            forward(.preciseScroll(
+                wheel: invertWheel ? -scaled.wheel : scaled.wheel,
+                pan: invertPan ? -scaled.pan : scaled.pan
+            ))
+            return
+        }
+        let scaled = scroll.scale(wheel: wheel, pan: pan, by: speed)
+        // Source deltas are clamped to -127...127, so negation is safe.
+        let vertical = invertWheel ? -scaled.wheel : scaled.wheel
+        let horizontal = invertPan ? -scaled.pan : scaled.pan
+        guard vertical != 0 || horizontal != 0 else { return }
+        forward(.scroll(wheel: vertical, pan: horizontal))
     }
 
     /// A release follows its press even if the stream has since stalled (the stream drops it

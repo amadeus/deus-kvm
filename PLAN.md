@@ -1,5 +1,16 @@
 # DeusKVM: implementation plan
 
+### Trackpad momentum on Windows — 2026-12-19
+
+The Mac keeps fractional Quartz lines for continuous scrolling. Companions
+advertising `preciseScroll: 1` receive record 8 with two signed little-endian
+16-bit deltas in units of 1/120 notch. Discrete wheels and older companions
+keep record 6. The Mac Studio and Maingear have the new builds installed and
+reconnected. Synthetic quarter-speed swipes and shared wire fixtures passed.
+
+Hardware validation pending. Check a real swipe at 0.25× in the affected
+Windows app for smooth deceleration, overall distance and both axis directions.
+
 ### Windows tray icon — 2026-12-16
 
 The tray uses a full-width white keyboard on a transparent background. The

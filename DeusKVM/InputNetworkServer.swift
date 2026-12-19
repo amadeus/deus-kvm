@@ -110,7 +110,7 @@ final class InputNetworkServer: @unchecked Sendable {
                 for record in state.button(button, down: down, now: now) {
                     writeLocked(record)
                 }
-            case .keyboard, .consumer, .scroll, .reset:
+            case .keyboard, .consumer, .scroll, .preciseScroll, .reset:
                 guard keysAccepted else { return }
                 for record in state.immediate(event, now: now) {
                     writeLocked(record)

@@ -7,4 +7,5 @@ struct InputSink {
     let pointerReady: () -> Bool
     /// As `pointerReady`, and the companion also takes keys, media keys and scroll.
     let keysReady: () -> Bool
+    var preciseScroll = false
 }
