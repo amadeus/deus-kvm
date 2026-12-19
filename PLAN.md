@@ -8,8 +8,8 @@ advertising `preciseScroll: 1` receive record 8 with two signed little-endian
 keep record 6. The Mac Studio and Maingear have the new builds installed and
 reconnected. Synthetic quarter-speed swipes and shared wire fixtures passed.
 
-Hardware validation pending. Check a real swipe at 0.25× in the affected
-Windows app for smooth deceleration, overall distance and both axis directions.
+The user confirmed a substantial improvement in swipe smoothness on Windows
+at 0.25×. Exact travel distance and both axis directions remain unchecked.
 
 ### Windows tray icon — 2026-12-16
 
