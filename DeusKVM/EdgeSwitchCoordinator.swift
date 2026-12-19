@@ -2,12 +2,6 @@ import AppKit
 import Carbon
 import Combine
 
-struct EdgeDisplay: Identifiable, Equatable {
-    let id: String
-    let name: String
-    let bounds: CGRect
-}
-
 @MainActor
 final class EdgeSwitchCoordinator: ObservableObject {
     private lazy var clipboard = MacClipboardSync(service: link.companion)
@@ -46,7 +40,7 @@ final class EdgeSwitchCoordinator: ObservableObject {
     @Published private(set) var companionStatus = StatusText.companionOffline.detail
     @Published private(set) var companionLabel = StatusText.companionOffline.label
     /// Settings bindings (the corner slider especially) can repeat unchanged values; only
-    /// real changes save, and only the Windows edge/display changes resend CONFIG.
+    /// real changes save, and resend CONFIG when the edge, display or pointer calibration changes.
     @Published var pcMonitorID = "" {
         didSet { if pcMonitorID != oldValue { _save(configuresCompanion: true) } }
     }
@@ -70,7 +64,11 @@ final class EdgeSwitchCoordinator: ObservableObject {
     }
 
     @Published var displayID = "" {
-        didSet { if displayID != oldValue { _save() } }
+        didSet { if displayID != oldValue { _save(configuresCompanion: true) } }
+    }
+
+    @Published var matchPointer = true {
+        didSet { if matchPointer != oldValue { _save(configuresCompanion: true) } }
     }
 
     @Published var edge: DisplayEdge = .right {
@@ -100,6 +98,7 @@ final class EdgeSwitchCoordinator: ObservableObject {
         isEnabled = defaults.object(forKey: AppSettings.enabledKey) as? Bool ?? true
         connectionState = isEnabled ? .unavailable : .disabled
         edgeEnabled = defaults.object(forKey: AppSettings.edgeSwitchEnabledKey) as? Bool ?? AppSettings.defaultEdgeSwitchEnabled
+        matchPointer = defaults.object(forKey: AppSettings.matchPointerKey) as? Bool ?? true
         displayID = defaults.string(forKey: AppSettings.edgeDisplayUUIDKey) ?? ""
         edge = DisplayEdge(rawValue: defaults.string(forKey: AppSettings.edgeSideKey) ?? "") ?? .right
         cornerSize = defaults.object(forKey: AppSettings.cornerSizePxKey) as? Double ?? AppSettings.defaultCornerSize
@@ -270,15 +269,13 @@ final class EdgeSwitchCoordinator: ObservableObject {
     }
 
     private func _refreshDisplays() {
-        let next: [EdgeDisplay] = NSScreen.screens.compactMap { screen in
-            guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return nil }
-            let id = number.uint32Value
-            guard let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue() else { return nil }
-            return EdgeDisplay(id: CFUUIDCreateString(nil, uuid) as String, name: screen.localizedName, bounds: CGDisplayBounds(id))
-        }
+        let next = NSScreen.screens.compactMap(EdgeDisplay.init)
+        let previous = displays.first { $0.id == displayID }
         if next != displays { displays = next }
         if !displays.contains(where: { $0.id == displayID }), let fallback = displays.first {
             displayID = fallback.id
+        } else if previous != displays.first(where: { $0.id == displayID }) {
+            _configureCompanion()
         }
         _configure()
     }
@@ -339,6 +336,7 @@ final class EdgeSwitchCoordinator: ObservableObject {
         defaults.set(pcMonitorID, forKey: "pcMonitorID")
         if configuresCompanion { _configureCompanion() }
         defaults.set(edgeEnabled, forKey: AppSettings.edgeSwitchEnabledKey)
+        defaults.set(matchPointer, forKey: AppSettings.matchPointerKey)
         defaults.set(displayID, forKey: AppSettings.edgeDisplayUUIDKey)
         defaults.set(edge.rawValue, forKey: AppSettings.edgeSideKey)
         defaults.set(cornerSize, forKey: AppSettings.cornerSizePxKey)
@@ -375,7 +373,9 @@ final class EdgeSwitchCoordinator: ObservableObject {
         if let monitor = monitors.first(where: { $0.id == pcMonitorID }) ??
             (pcMonitorID.isEmpty ? monitors.first(where: \.primary) ?? monitors.first : nil)
         {
-            companion.sendJSON(PCConfiguration(edge: edge.opposite.wireValue, monitor: monitor.id), type: .config, to: target)
+            let density = matchPointer ? displays.first(where: { $0.id == displayID })?.pointsPerInch : nil
+            let config = PCConfiguration(edge: edge.opposite.wireValue, monitor: monitor.id, macPointsPerInch: density)
+            companion.sendJSON(config, type: .config, to: target)
         }
         if isRemote, captureTarget == target, companion.supportsResume(target) {
             // Restore capture metadata without taking ownership or replaying placement.

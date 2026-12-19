@@ -51,6 +51,9 @@ struct ControlsSettingsView: View {
                     )
                     .font(.caption).foregroundStyle(.secondary)
                 }
+                Toggle("Match Mac pointer movement", isOn: $coordinator.matchPointer)
+                    .toggleStyle(.switch)
+                    .help("Turn off for games or apps that need relative mouse movement.")
                 Toggle("Invert vertical scrolling", isOn: $invertVerticalScroll)
                     .toggleStyle(.switch)
                 Toggle("Invert horizontal scrolling", isOn: $invertHorizontalScroll)

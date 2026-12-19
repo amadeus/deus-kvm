@@ -1,5 +1,31 @@
-import CoreGraphics
+import AppKit
 import Foundation
+
+struct EdgeDisplay: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let bounds: CGRect
+    let pointsPerInch: Double?
+
+    @MainActor
+    init?(_ screen: NSScreen) {
+        guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return nil }
+        let display = number.uint32Value
+        guard let uuid = CGDisplayCreateUUIDFromDisplayID(display)?.takeRetainedValue() else { return nil }
+        id = CFUUIDCreateString(nil, uuid) as String
+        name = screen.localizedName
+        bounds = CGDisplayBounds(display)
+        pointsPerInch = Self.density(points: bounds.size, millimeters: CGDisplayScreenSize(display))
+    }
+
+    /// Quartz cursor coordinates are logical points, including in scaled Retina modes.
+    /// Use the long side so rotating a panel doesn't change the calibration.
+    static func density(points: CGSize, millimeters: CGSize) -> Double? {
+        guard points.width > 0, points.height > 0, millimeters.width > 0, millimeters.height > 0 else { return nil }
+        let value = max(points.width, points.height) * 25.4 / max(millimeters.width, millimeters.height)
+        return (20 ... 600).contains(value) ? value : nil
+    }
+}
 
 enum DisplayEdge: String, CaseIterable, Identifiable, Sendable {
     case left, right, top, bottom

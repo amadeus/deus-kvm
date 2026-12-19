@@ -45,6 +45,10 @@ internal sealed class SessionAgent : ApplicationContext
     private readonly ConsumerState media = new();
     private readonly KeyRepeater repeater;
     private readonly MouseButtonState buttons = new();
+    private PointerMotion pointer = new([]);
+    private PointerDisplay[] panels = [];
+    private long nextPanelCheck;
+    private int pointerGain, absoluteMoves, targetMisses;
     private int repeatSerial;
     private bool releasePending, started, seeded;
     private long pendingSince;
@@ -121,14 +125,30 @@ internal sealed class SessionAgent : ApplicationContext
 
     private void Refresh()
     {
+        // Only the window thread refreshes displays. Never read panel metadata under
+        // the input lock. Recheck periodically for panel swaps with identical bounds.
+        var next = DesktopNative.Monitors();
+        var changed = next.Length > 0 && !next.SequenceEqual(monitors);
+        var snapshot = next.Length > 0 && (changed || RuntimeCompat.TickCount64 >= nextPanelCheck)
+            ? next.Select(DisplayPanel.Read).ToArray() : null;
         if (!Monitor.TryEnter(gate)) return;
         try
         {
             var desktop = DesktopNative.DesktopState();
             sessionLock = SessionLock.Read(ProcessIdentity.Session);
-            var next = DesktopNative.Monitors();
             blind = desktop.Blind;
-            if (next.Length > 0 && !next.SequenceEqual(monitors))
+            if (snapshot is not null)
+            {
+                nextPanelCheck = RuntimeCompat.TickCount64 + 30000;
+                if (!snapshot.SequenceEqual(panels))
+                {
+                    panels = snapshot;
+                    pointer = new PointerMotion(panels);
+                    var layout = string.Join(", ", panels.Select(p => $"{p.Monitor.W}x{p.Monitor.H} dpi={p.Monitor.Dpi} panelMm={p.LongSideMm}"));
+                    ThreadPool.QueueUserWorkItem(_ => EdgeDiagnostics.Write($"pointer displays: {layout}"));
+                }
+            }
+            if (changed)
             {
                 monitors = next;
                 Send(new DesktopMessage("screens", Monitors: monitors));
@@ -145,9 +165,10 @@ internal sealed class SessionAgent : ApplicationContext
                 if (arrivals.Received > 0 || leaveRequests + rejectedLeaves > 0)
                 {
                     var line = $"input 10s: sources={sources.Count} owner={ownership.Owner} {arrivals.Summary} latency=[{latency.Take()}] " +
+                        $"pointerGain={pointerGain} absolute={absoluteMoves} misses={targetMisses} " +
                         $"edge selected={selectedMotion} other={otherMotion} held={heldMotion} clipped={clippedMotion} leave={leaveRequests} rejected={rejectedLeaves}";
                     history.Add(line); ThreadPool.QueueUserWorkItem(_ => EdgeDiagnostics.Write(line));
-                    arrivals.Reset(); selectedMotion = otherMotion = heldMotion = clippedMotion = leaveRequests = rejectedLeaves = 0;
+                    arrivals.Reset(); absoluteMoves = targetMisses = 0; selectedMotion = otherMotion = heldMotion = clippedMotion = leaveRequests = rejectedLeaves = 0;
                 }
             }
             if (blind != 0) cursor.Reveal(); else cursor.Follow(desktop.Desktop);
@@ -191,7 +212,10 @@ internal sealed class SessionAgent : ApplicationContext
             switch (message.Kind)
             {
                 case "remove": Remove(source); break;
-                case "config": source.Config = message.Config is { Edge: < 4 } ? message.Config : null; break;
+                case "config":
+                    if (Owner == source && source.Config != message.Config) pointer.Reset();
+                    source.Config = message.Config is { Edge: < 4 } ? message.Config : null;
+                    break;
                 case "input-offer": StartNetwork(source, message.Report); break;
                 case "enter":
                     if (source.Config?.Edge != message.Edge || message.Capture == 0) { Ack(source, message, false); break; }
@@ -226,6 +250,7 @@ internal sealed class SessionAgent : ApplicationContext
 
     private void BeginOwner(Source source, Action? placement = null, bool renew = false)
     {
+        pointer.Reset();
         if (renew) work.Renew(source.Id, ownership.Generation);
         else work.Begin(source.Id, ownership.Generation, placement);
         releasePending = true; repeater.Stop();
@@ -380,7 +405,7 @@ internal sealed class SessionAgent : ApplicationContext
         if (admission.Disposition == InputDisposition.Reset)
         {
             // Clear queued presses/placement from before cleanup. EXIT still owns mode changes.
-            work.DiscardPending(); repeater.Stop(); releasePending = true;
+            pointer.Reset(); work.DiscardPending(); repeater.Stop(); releasePending = true;
             return attached && ReleaseHeld();
         }
         if (admission.Disposition != InputDisposition.Forward) { arrivals.Discarded++; return true; }
@@ -413,8 +438,8 @@ internal sealed class SessionAgent : ApplicationContext
         }
         else if (record.IsMotion)
         {
-            ok &= DesktopNative.InjectMouse(record.Dx, record.Dy, DesktopNative.MouseMove);
-            if (ok) ObserveMotion(source, record.Dx, record.Dy);
+            ok &= InjectMotion(source.Config?.MacPointsPerInch, record.Dx, record.Dy, out var target);
+            if (ok) ObserveMotion(source, record.Dx, record.Dy, target);
         }
         if (ok) arrivals.Injected++;
         else { arrivals.Discarded++; releasePending = true; repeater.Stop(); }
@@ -471,9 +496,35 @@ internal sealed class SessionAgent : ApplicationContext
             finally { Interlocked.Exchange(ref deliveringSince, 0); }
         }
     }
-    private void ObserveMotion(Source source, int dx, int dy)
+    private bool InjectMotion(double? density, int dx, int dy, out PointerTarget? target)
+    {
+        target = null;
+        // Keep relative input on secure desktops, in confined apps, and when a
+        // display change has made the cached virtual bounds unsafe to use.
+        if (density.HasValue && sessionLock == SessionLockState.Unlocked &&
+            string.Equals(InputDesktop.Current, "Default", StringComparison.OrdinalIgnoreCase) &&
+            DesktopNative.GetClipCursor(out var clip) && clip.Left == pointer.Left && clip.Top == pointer.Top &&
+            clip.Right == pointer.Right && clip.Bottom == pointer.Bottom &&
+            DesktopNative.GetCursorPos(out var point))
+            target = pointer.Move(point.X, point.Y, dx, dy, density);
+        if (target is not { } next)
+        {
+            pointer.Reset();
+            pointerGain = 0;
+            return DesktopNative.InjectMouse(dx, dy, DesktopNative.MouseMove);
+        }
+        pointerGain = next.Gain;
+        var ok = DesktopNative.InjectMouse(next.NormalX, next.NormalY,
+            DesktopNative.MouseMove | DesktopNative.MouseAbsolute | DesktopNative.MouseVirtualDesk);
+        if (ok) absoluteMoves++;
+        else pointer.Reset();
+        return ok;
+    }
+
+    private void ObserveMotion(Source source, int dx, int dy, PointerTarget? target)
     {
         if (source.Switch is not { } id || source.Config is not { } config || blind != 0 || !DesktopNative.GetCursorPos(out var point)) return;
+        if (target is { } expected && (point.X != expected.X || point.Y != expected.Y)) targetMisses++;
         var monitor = monitors.FirstOrDefault(item => item.Id == config.Monitor);
         if (monitor is null) return;
         selectedMotion++;
@@ -541,6 +592,7 @@ internal sealed class SessionAgent : ApplicationContext
         public RawWindow(SessionAgent owner) { this.owner = owner; CreateHandle(new CreateParams { Caption = "DeusKVM session agent", Parent = new IntPtr(-3) }); }
         protected override void WndProc(ref System.Windows.Forms.Message message)
         {
+            if (message.Msg == 0x007E) owner.nextPanelCheck = 0; // WM_DISPLAYCHANGE
             if (message.Msg == 0xFF) owner.RawInput(message.LParam);
             else if (message.Msg == 0x02B1) owner.Refresh();
             base.WndProc(ref message);

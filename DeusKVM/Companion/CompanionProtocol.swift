@@ -84,6 +84,8 @@ struct PCScreenInfo: Codable { let monitors: [PCMonitor] }
 struct PCConfiguration: Codable, Equatable {
     let edge: UInt8
     let monitor: String
+    // Absent for relative input. Older companions ignore this field.
+    var macPointsPerInch: Double?
     var span: [Double] = [0, 1]
     // send zero for compatibility with companions that still read the old threshold
     var pushCounts = 0

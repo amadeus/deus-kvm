@@ -83,6 +83,11 @@ something still needs setting up.
   connection is up; if the link drops while you are on the PC, the Mac takes
   input back. With **Developer Mode** on, **Setup → Diagnostics** shows the link
   and stream state.
+- **Configuration → Input settings → Match Mac pointer movement** is on by
+  default. DeusKVM uses the selected Mac display and the Windows monitor under
+  the cursor to match physical travel as resolutions change. Turn it off for
+  games or 3D apps that need relative movement. It leaves the PC mouse settings
+  alone. Update both apps to use this feature.
 - **Configuration → Input settings** sets the **Scroll speed** on Windows and
   inverts vertical and horizontal scrolling independently.
 - **Disable DeusKVM** in **Configuration** or the menu bar restores local input and

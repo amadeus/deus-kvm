@@ -2,6 +2,21 @@ import Foundation
 import XCTest
 
 final class CompanionProtocolTests: XCTestCase {
+    func testPointerCalibrationUsesLogicalPointsAndSurvivesRotation() throws {
+        let panel = CGSize(width: 599.3, height: 329.5)
+        let density = try XCTUnwrap(EdgeDisplay.density(points: CGSize(width: 2560, height: 1440), millimeters: panel))
+        XCTAssertEqual(density, 108.5, accuracy: 0.01)
+        XCTAssertEqual(EdgeDisplay.density(points: CGSize(width: 1440, height: 2560), millimeters: panel), density)
+        XCTAssertEqual(EdgeDisplay.density(points: CGSize(width: 1280, height: 720), millimeters: panel), density / 2)
+        XCTAssertNil(EdgeDisplay.density(points: panel, millimeters: .zero))
+        var config = PCConfiguration(edge: 1, monitor: "pc", macPointsPerInch: density)
+        let encoded = try JSONEncoder().encode(config)
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        XCTAssertEqual(fields["macPointsPerInch"] as? Double, density)
+        config.macPointsPerInch = nil
+        XCTAssertFalse(try JSONEncoder().encode(config).contains(Data("macPointsPerInch".utf8)))
+    }
+
     func testProblemReportMessagesAndHelloCapability() throws {
         XCTAssertEqual(CompanionProtocol.Message(rawValue: 0x30), .reportRequest)
         XCTAssertEqual(CompanionProtocol.Message(rawValue: 0x31), .report)

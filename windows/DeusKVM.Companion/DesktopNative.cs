@@ -22,9 +22,9 @@ internal static class DesktopNative
     [StructLayout(LayoutKind.Sequential)]
     private struct Input { public uint Type; public InputUnion Data; }
 
-    // Pointer steps from the Mac's network stream are injected as relative mouse input, tagged
+    // Pointer steps from the Mac's network stream are tagged
     // so the raw-input handler can tell them from the PC's own mouse (RAWMOUSE.ulExtraInformation).
-    internal const uint MouseMove = 0x0001, InjectTag = 0x44455553; // "DEUS"
+    internal const uint MouseMove = 0x0001, MouseAbsolute = 0x8000, MouseVirtualDesk = 0x4000, InjectTag = 0x44455553; // "DEUS"
     internal static bool InjectButton(uint flags, int data) => InjectMouse(0, 0, flags, data);
     internal static bool InjectMouse(int dx, int dy, uint flags)
     {

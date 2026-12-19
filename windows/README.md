@@ -83,7 +83,20 @@ and clicks at the pad's own rate, plus keys, media keys and scroll steps. It
 injects each one as it arrives on whichever desktop has input: the user's desktop,
 over elevated (administrator) windows, and the login screen, lock screen and UAC
 prompts, where it also runs the edge test, so the edge returns to the Mac there
-too. The Windows Mouse settings apply.
+too.
+
+With **Match Mac pointer movement** on, the agent adds calibrated Mac movement
+to the current Windows cursor position and sends an absolute move. It uses
+desktop pixels per inch from the monitor's active resolution and physical
+dimensions. Windows UI scaling only supplies a fallback when the display
+doesn't report usable dimensions. Movement on a different monitor uses that
+monitor's calibration on the next step. No global Windows settings change.
+
+Windows speed and acceleration still apply to relative moves. The agent uses
+these for secure desktops, confined cursors, older Macs without calibration,
+and layouts outside the absolute coordinate range. For games that recenter the
+cursor or expect relative motion, turn off **Match Mac pointer movement** in
+the Mac's **Configuration → Input settings**.
 
 Keys arrive as whole keyboard states; the agent turns them into key presses
 and releases by scan code (so the PC's layout applies), repeats the newest held key

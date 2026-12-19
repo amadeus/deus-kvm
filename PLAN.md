@@ -1,5 +1,52 @@
 # DeusKVM: implementation plan
 
+### Adaptive pointer travel — 2026-12-19
+
+With **Match Mac pointer movement** enabled, CONFIG includes the selected
+Mac display's logical `macPointsPerInch`. The Windows agent converts each
+relative step to pixels using the active resolution and physical length of
+the long side of the display under the cursor. This preserves the original
+1.284× trial calibration on the Mac Studio and Maingear at 4K. The expected
+gain is 0.856× at 2560×1440 and 0.642× at 1920×1080 on that panel.
+
+For each step, start from the actual cursor, retain subpixel remainders and
+send one absolute position across the virtual desktop. Retain the original
+movement direction for edge return. When panel metadata is missing, map one
+Mac point to one Windows logical unit using effective DPI. Missing Mac density,
+the manual opt-out, unavailable geometry, secure desktops and constrained
+cursors keep the relative path. Older peers stay compatible through the
+optional CONFIG field. No system mouse settings are changed.
+
+- [x] Test Mac display density, rotation and optional CONFIG encoding.
+- [x] Test resolution and UI scaling independently, monitor crossings,
+      negative origins, panel metadata, fractional travel, resets and edges.
+- [x] Install the notarized arm64 Mac app and the matching Windows companion.
+      Verified both live connections, all 14 installed Windows files and the
+      Mac executable against the downloads. Maingear reported 3840×2160,
+      120 effective DPI (125% scaling) and 700 mm. The installed library
+      produced the expected gains for simulated 4K, 1440p and 1080p at
+      100%, 125%, 150% and 200% scaling.
+- [x] The user approved the adaptive build on Mac Studio and Maingear.
+      Six logged intervals at 4K and 125% scaling showed 1.284× gain,
+      821 absolute moves and no immediate position mismatches. The Mac
+      recorded six network edge returns.
+- [ ] Validate physical resolution and UI scale changes, mixed monitors,
+      different Macs, fine movement, drags, local mice, games, the manual
+      opt-out and secure desktop fallback on hardware.
+
+#### Initial fixed calibration experiment
+
+The Mac Studio's 30-second local movement probe compared successive Quartz
+positions with the integer deltas used by the stream. Across 2,655 samples,
+the fastest group traveled 27,045.7 points vs 27,044.9 from the deltas.
+117 zero-delta events still covered 46.3 points. These are sums of path lengths,
+not a count of permanently lost points. Parked capture still needs comparison.
+
+The user reported substantially better feel with the fixed 1.284× trial.
+All 2,529 absolute targets in the first five intervals matched immediate
+readback. The agent reported five edge leave requests, no rejected returns
+and five discarded input records of unknown type.
+
 ### Trackpad momentum on Windows — 2026-12-19
 
 The Mac keeps fractional Quartz lines for continuous scrolling. Companions
